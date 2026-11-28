@@ -6,7 +6,7 @@ import type { Item } from '../lib/protocol';
 import { readJson, writeJson } from '../lib/storage';
 import { useStore } from '../lib/store';
 import { Icon, Modal, useToast, Wordmark } from '../ui';
-import { HostRoom, type RoomConfig } from './HostRoom';
+import { HostRoom, signalCounts, type RoomConfig } from './HostRoom';
 import { Library } from './Library';
 import { ScreenBar, useScreenShare } from './ScreenBar';
 import { SheetEditor } from './SheetEditor';
@@ -36,9 +36,12 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
     return () => room.destroy();
   }, [room]);
 
+  // "Lost" marks on the live sheet also show in the tab title, so you can see
+  // them while presenting from another window.
+  const liveLost = state.liveId ? signalCounts(state.signals, state.liveId).lost : 0;
   useEffect(() => {
-    document.title = `${config.name} (host) | ${APP_NAME}`;
-  }, [config.name]);
+    document.title = `${liveLost ? `(${liveLost} lost) ` : ''}${config.name} (host) | ${APP_NAME}`;
+  }, [config.name, liveLost]);
 
   useEffect(() => {
     if (state.status === 'ended') onEnded();
@@ -170,6 +173,11 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
           {statusPill}
         </div>
         <span className="spacer" />
+        {liveLost > 0 && (
+          <span className="pill pill-lost" title="Anonymous marks on the sheet everyone sees now">
+            {liveLost} lost on the live sheet
+          </span>
+        )}
         <span className="console-count">
           {online} {online === 1 ? 'person' : 'people'} here
         </span>

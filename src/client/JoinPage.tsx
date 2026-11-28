@@ -4,9 +4,12 @@ import { formatCode, isValidCode } from '../lib/ids';
 import type { RejectReason } from '../lib/protocol';
 import { useStore } from '../lib/store';
 import { navigate } from '../router';
-import { Wordmark } from '../ui';
+import { Icon, useToast, Wordmark } from '../ui';
 import { ClientRoom, lastUsedName, loadSavedJoin, type SavedJoin } from './ClientRoom';
+import { NotesPage, SignalButtons, Timeline, useSaveNotes } from './Notes';
 import { Stage } from './Stage';
+
+const shownAt = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Reads a password passed as #k=... once, then removes it from the address bar. */
 function takeHashPassword(): string {
@@ -187,7 +190,45 @@ function LiveRoom({
     if (state.roomName) document.title = `${state.roomName} | ${APP_NAME}`;
   }, [state.roomName]);
 
-  const notice = (title: string, body: string, action?: { label: string; run: () => void }, busy = false) => (
+  const [toast, notify] = useToast();
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [showNotes, setShowNotes] = useState(false);
+  const roomName = state.roomName || formatCode(code);
+  const [saving, save] = useSaveNotes(roomName, state.name, state.notes, notify);
+
+  const liveId = 'itemId' in state.stage ? state.stage.itemId : null;
+  const viewing = viewingId && viewingId !== liveId ? state.notes.find((n) => n.itemId === viewingId) : undefined;
+
+  const notesPage = (title: string, body: string, back?: { label: string; run: () => void }) => (
+    <>
+      <NotesPage
+        roomName={roomName}
+        learnerName={state.name}
+        notes={state.notes}
+        title={title}
+        body={body}
+        onBack={back?.run}
+        backLabel={back?.label}
+        onDelete={() => void room.deleteNotes().then(() => notify('Notes deleted from this device'))}
+        notify={notify}
+      />
+      {toast}
+    </>
+  );
+
+  if (showNotes) {
+    return notesPage('Your notes from this room', 'Every sheet you have seen here, kept on this device.', {
+      label: 'Back to the room',
+      run: () => setShowNotes(false),
+    });
+  }
+
+  const notice = (
+    title: string,
+    body: string,
+    action?: { label: string; run: () => void },
+    busy = false,
+  ) => (
     <div className="center-page">
       <Wordmark />
       <div className="form-card notice" role="status">
@@ -197,6 +238,11 @@ function LiveRoom({
         {action && (
           <button className="btn btn-primary" onClick={action.run}>
             {action.label}
+          </button>
+        )}
+        {state.notes.length > 0 && (
+          <button className="btn" onClick={() => setShowNotes(true)}>
+            Open my notes ({state.notes.length})
           </button>
         )}
       </div>
@@ -224,6 +270,12 @@ function LiveRoom({
         run: onRetry,
       });
     case 'ended':
+      if (state.notes.length) {
+        return notesPage(
+          'The host ended this room',
+          'Thanks for joining. Your notes stay on this device for 30 days. Save them as a PDF to keep them for good.',
+        );
+      }
       return notice('The host ended this room', 'Thanks for joining. You can close this page.', {
         label: `Go to ${APP_NAME}`,
         run: () => navigate('/'),
@@ -236,10 +288,11 @@ function LiveRoom({
   }
 
   const live = state.status === 'joined';
+  const current = viewing ?? state.notes.find((n) => n.itemId === liveId);
   return (
     <div className="live">
       <header className="live-bar">
-        <h1>{state.roomName || formatCode(code)}</h1>
+        <h1>{roomName}</h1>
         {live ? <span className="pill pill-ok">Connected</span> : <span className="pill pill-warn">Reconnecting</span>}
         <span className="who">{state.name}</span>
         <button
@@ -252,19 +305,63 @@ function LiveRoom({
           Leave
         </button>
       </header>
+
       <main className="live-stage">
-        <div className="glass">
-          <Stage
-            view={state.stage}
-            imageUrl={state.imageUrl}
-            enterKey={state.stageVersion}
-            mode="participant"
-            onAnswer={(value) =>
-              state.stage.kind === 'question' ? room.answer(state.stage.itemId, value) : false
-            }
-          />
+        <div className={`glass${viewing ? ' is-lookback' : ''}`}>
+          {viewing ? (
+            <div className="lookback">
+              <div className="lookback-bar">
+                <span>Earlier sheet, shown at {shownAt(viewing.firstShownAt)}</span>
+                <button className="btn btn-live btn-sm" onClick={() => setViewingId(null)}>
+                  Back to live
+                </button>
+              </div>
+              <Stage
+                view={viewing.stage}
+                imageUrl={viewing.imageUrl}
+                enterKey={`h-${viewing.itemId}`}
+                mode="history"
+              />
+            </div>
+          ) : (
+            <Stage
+              view={state.stage}
+              imageUrl={state.imageUrl}
+              enterKey={state.stageVersion}
+              mode="participant"
+              onAnswer={(value) => (state.stage.kind === 'question' ? room.answer(state.stage.itemId, value) : false)}
+            />
+          )}
         </div>
       </main>
+
+      <footer className="dock">
+        <SignalButtons
+          value={current?.signal ?? null}
+          disabled={!current}
+          onChange={(v) => {
+            if (!current) return;
+            room.signal(current.itemId, v);
+            notify(v === 'lost' ? "Sent anonymously: I'm lost" : v === 'ok' ? 'Sent anonymously: Got it' : 'Mark removed');
+          }}
+        />
+        <Timeline
+          notes={state.notes}
+          liveId={liveId}
+          viewingId={viewing?.itemId ?? null}
+          onPick={(id) => setViewingId(id === liveId ? null : id)}
+        />
+        <div className="dock-actions">
+          <button className="btn btn-sm" onClick={() => setShowNotes(true)} disabled={!state.notes.length}>
+            All notes
+          </button>
+          <button className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving || !state.notes.length}>
+            <Icon name="upload" size={15} />
+            {saving ? 'Saving…' : 'Save PDF'}
+          </button>
+        </div>
+      </footer>
+      {toast}
     </div>
   );
 }

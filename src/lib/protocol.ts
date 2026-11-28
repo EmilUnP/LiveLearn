@@ -8,6 +8,8 @@ export const PROTOCOL_VERSION = 1;
 
 export type QuestionType = 'choice' | 'open';
 export type AnswerValue = number | string;
+/** A learner's own "I'm lost" / "Got it" mark on a sheet. Anonymous to the host. */
+export type Signal = 'lost' | 'ok';
 
 export interface ImageItem {
   id: string;
@@ -78,6 +80,7 @@ export type ClientMsg =
   | { t: 'join'; v: number; clientId: string; name: string; password: string }
   | { t: 'answer'; itemId: string; value: AnswerValue }
   | { t: 'need'; imageId: string }
+  | { t: 'signal'; itemId: string; value: Signal | null }
   | { t: 'ping' };
 
 export type RejectReason = 'password' | 'full' | 'version' | 'name';

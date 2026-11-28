@@ -4,7 +4,8 @@
 import { useEffect, useState } from 'react';
 import type { AnswerValue, StageView } from '../lib/protocol';
 
-type Mode = 'participant' | 'preview';
+/** participant: live and interactive. history: a sheet seen earlier, read-only. preview: the host's view. */
+type Mode = 'participant' | 'history' | 'preview';
 
 interface StageProps {
   view: StageView;
@@ -75,7 +76,7 @@ function ImageStage({
       </div>
     );
   }
-  const canZoom = mode === 'participant';
+  const canZoom = mode !== 'preview';
   return (
     <div
       className={`stage-image${zoomed ? ' is-zoomed' : ''}`}
@@ -133,6 +134,7 @@ function QuestionStage({
 
   let hint: string;
   if (mode === 'preview') hint = view.locked ? 'Answers are closed.' : 'This is what people see.';
+  else if (mode === 'history') hint = view.myAnswer !== null ? 'Your answer is marked.' : 'You did not answer this one.';
   else if (view.locked) hint = 'Answers are closed.';
   else if (view.myAnswer !== null) hint = 'Answer sent. You can change it until the host closes answers.';
   else hint = view.qtype === 'choice' ? 'Tap an answer.' : 'Type your answer and send it.';
@@ -161,7 +163,7 @@ function QuestionStage({
                 <span className="choice-label">
                   {label || `Option ${LETTERS[i]}`}
                   {isCorrect && <span className="choice-tag correct">Correct</span>}
-                  {results && mode === 'participant' && view.myAnswer === i && (
+                  {results && mode !== 'preview' && view.myAnswer === i && (
                     <span className="choice-tag mine">Your answer</span>
                   )}
                 </span>

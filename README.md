@@ -16,6 +16,13 @@ screen snapshots, notes and questions on everyone's device the moment they need 
 - **Text sheets** for quick notes or tasks. Editing a live sheet updates everyone as you type.
 - Everything you create is a *sheet* in the left column. Click any sheet, then **Show to everyone**.
   Duplicate a sheet to make another version of it.
+- **Learners keep the board**: every sheet a learner sees collects in a timeline under the stage. They can
+  look back at earlier sheets while the class continues, open *All notes*, and **Save PDF**: every sheet with
+  their own answers and marks. Notes live only on the learner's device (deleted after 30 days, or on request),
+  and stay available after the host ends the room.
+- **"I'm lost" / "Got it"**: learners mark any sheet anonymously. The host sees the counts per sheet in the
+  sheet list and editor, in the header for the live sheet, and in the browser tab title ("(3 lost) …") while
+  presenting from another window.
 
 ## How it works (and why there is no database)
 
@@ -77,3 +84,5 @@ Or from this folder: `npx vercel` (preview) and `npx vercel --prod`.
 | `src/client/Stage.tsx` | What sits on screen, used by participants and the host preview |
 | `src/host/HostConsole.tsx` | Admin console: drop/paste, sheets, editor, people |
 | `src/lib/screen.ts` | Screen snapshots and change detection |
+| `src/client/Notes.tsx` | Learner dock (signals, timeline, save) and the notes page |
+| `src/client/notesPdf.ts`, `src/lib/pdf.ts` | Notes PDF: pages drawn on canvas (any language), packed by a tiny PDF writer |

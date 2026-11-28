@@ -19,6 +19,7 @@ import {
   type QuestionItem,
   type QuestionResults,
   type RejectReason,
+  type Signal,
   type StageView,
 } from '../lib/protocol';
 import { readJson, removeKey, writeJson } from '../lib/storage';
@@ -50,6 +51,8 @@ export interface HostState {
   participants: Participant[];
   /** answers[itemId][clientId] */
   answers: Record<string, Record<string, AnswerValue>>;
+  /** signals[itemId][clientId]: anonymous "lost" / "got it" marks */
+  signals: Record<string, Record<string, Signal>>;
 }
 
 interface Link {
@@ -66,6 +69,7 @@ interface Persisted {
   items: Item[];
   liveId: string | null;
   answers: HostState['answers'];
+  signals?: HostState['signals'];
   participants: Participant[];
 }
 
@@ -90,6 +94,17 @@ export function resultsFor(item: QuestionItem, answers: HostState['answers']): Q
     }
   }
   return { total, counts, texts: texts.slice(-150) };
+}
+
+/** How many people marked a sheet "I'm lost" or "Got it". */
+export function signalCounts(signals: HostState['signals'], itemId: string): { lost: number; ok: number } {
+  let lost = 0;
+  let ok = 0;
+  for (const v of Object.values(signals[itemId] ?? {})) {
+    if (v === 'lost') lost += 1;
+    else ok += 1;
+  }
+  return { lost, ok };
 }
 
 /** What one person sees for a given sheet. `clientId` null = host preview. */
@@ -172,6 +187,7 @@ export class HostRoom extends Store<HostState> {
       liveId: null,
       participants: [],
       answers: {},
+      signals: {},
     });
   }
 
@@ -185,6 +201,7 @@ export class HostRoom extends Store<HostState> {
           items: saved.items ?? [],
           liveId: saved.liveId ?? null,
           answers: saved.answers ?? {},
+          signals: saved.signals ?? {},
           participants: (saved.participants ?? []).map((p) => ({ ...p, online: false })),
         });
       }
@@ -339,6 +356,9 @@ export class HostRoom extends Store<HostState> {
       case 'need':
         this.onNeedImage(link, msg.imageId);
         break;
+      case 'signal':
+        this.onSignal(link, msg);
+        break;
       case 'ping':
         this.send(link, { t: 'pong' });
         break;
@@ -407,6 +427,18 @@ export class HostRoom extends Store<HostState> {
     this.persistSoon();
     if (item.showResults) this.broadcastSoon();
     else this.pushStage(link);
+  }
+
+  private onSignal(link: Link, msg: Extract<ClientMsg, { t: 'signal' }>): void {
+    const clientId = link.clientId;
+    if (!clientId || typeof msg.itemId !== 'string') return;
+    if (!this.state.items.some((i) => i.id === msg.itemId)) return;
+    if (msg.value !== null && msg.value !== 'lost' && msg.value !== 'ok') return;
+    const forItem = { ...this.state.signals[msg.itemId] };
+    if (msg.value) forItem[clientId] = msg.value;
+    else delete forItem[clientId];
+    this.setState({ signals: { ...this.state.signals, [msg.itemId]: forItem } });
+    this.persistSoon();
   }
 
   private onNeedImage(link: Link, imageId: unknown): void {
@@ -523,11 +555,14 @@ export class HostRoom extends Store<HostState> {
   removeItem(id: string): void {
     const answers = { ...this.state.answers };
     delete answers[id];
+    const signals = { ...this.state.signals };
+    delete signals[id];
     const wasLive = this.state.liveId === id;
     this.setState({
       items: this.state.items.filter((i) => i.id !== id),
       liveId: wasLive ? null : this.state.liveId,
       answers,
+      signals,
     });
     this.persistSoon();
     if (wasLive) this.broadcast();
@@ -572,8 +607,8 @@ export class HostRoom extends Store<HostState> {
 
   private async persistNow(): Promise<void> {
     this.saveTimer = undefined;
-    const { items, liveId, answers, participants, config } = this.state;
-    const data: Persisted = { items, liveId, answers, participants };
+    const { items, liveId, answers, signals, participants, config } = this.state;
+    const data: Persisted = { items, liveId, answers, signals, participants };
     try {
       await idbSet(dataKey(config.code), data);
     } catch (err) {

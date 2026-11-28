@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { Item } from '../lib/protocol';
 import { Icon } from '../ui';
-import { itemLabel, type HostState } from './HostRoom';
+import { itemLabel, signalCounts, type HostState } from './HostRoom';
 
 const kindName: Record<Item['kind'], string> = { image: 'Picture', text: 'Text', question: 'Question' };
 
@@ -40,6 +40,7 @@ export function Library({
         const live = item.id === state.liveId;
         const label = itemLabel(item);
         const answers = item.kind === 'question' ? Object.keys(state.answers[item.id] ?? {}).length : 0;
+        const { lost } = signalCounts(state.signals, item.id);
         return (
           <div role="listitem" key={item.id}>
             <button
@@ -71,6 +72,7 @@ export function Library({
                       {answers} {answers === 1 ? 'answer' : 'answers'}
                     </span>
                   )}
+                  {lost > 0 && <span className="lost-word">{lost} lost</span>}
                 </span>
               </span>
             </button>

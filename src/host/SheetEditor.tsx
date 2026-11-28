@@ -2,7 +2,15 @@ import { useEffect, useRef } from 'react';
 import { Stage } from '../client/Stage';
 import type { ImageItem, Item, QuestionItem, TextItem } from '../lib/protocol';
 import { Icon } from '../ui';
-import { buildStage, isShowable, itemLabel, resultsFor, type HostRoom, type HostState } from './HostRoom';
+import {
+  buildStage,
+  isShowable,
+  itemLabel,
+  resultsFor,
+  signalCounts,
+  type HostRoom,
+  type HostState,
+} from './HostRoom';
 
 const LETTERS = 'ABCDEFGH';
 
@@ -22,6 +30,7 @@ export function SheetEditor({
   const showable = isShowable(item);
   const view = buildStage(item, state.answers, null);
   const index = state.items.findIndex((i) => i.id === item.id);
+  const marks = signalCounts(state.signals, item.id);
 
   return (
     <>
@@ -37,6 +46,12 @@ export function SheetEditor({
               <span className="pill pill-off">Not shown</span>
               {liveItem ? `Now showing: ${itemLabel(liveItem) || 'a sheet'}` : 'The screen is clear for everyone'}
             </>
+          )}
+          {(marks.lost > 0 || marks.ok > 0) && (
+            <span className="understanding" title="Anonymous marks from people on this sheet">
+              {marks.lost > 0 && <span className="pill pill-lost">{marks.lost} lost</span>}
+              {marks.ok > 0 && <span className="pill pill-ok">{marks.ok} got it</span>}
+            </span>
           )}
         </div>
         {live ? (

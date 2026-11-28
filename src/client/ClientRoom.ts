@@ -1,8 +1,10 @@
 // A participant's connection to the host. Reconnects on its own when the host
-// reloads the page or someone's Wi-Fi drops for a moment.
+// reloads the page or someone's Wi-Fi drops for a moment. Also keeps the
+// learner's notes: every sheet they have seen, saved on their own device.
 
 import { Peer, type DataConnection } from 'peerjs';
 import { hostPeerId, peerOptions } from '../lib/config';
+import { idbDel, idbGet, idbSet } from '../lib/idb';
 import { randomId } from '../lib/ids';
 import {
   Assembler,
@@ -12,6 +14,7 @@ import {
   type ClientMsg,
   type HostMsg,
   type RejectReason,
+  type Signal,
   type StageView,
 } from '../lib/protocol';
 import { readJson, removeKey, writeJson } from '../lib/storage';
@@ -27,6 +30,22 @@ export type ClientStatus =
   | 'ended'
   | 'error';
 
+/** One sheet this learner has seen, kept on their device. */
+export interface NoteEntry {
+  itemId: string;
+  firstShownAt: number;
+  stage: Exclude<StageView, { kind: 'empty' }>;
+  imageUrl: string | null;
+  signal: Signal | null;
+}
+
+interface SavedNotes {
+  roomName: string;
+  learnerName: string;
+  savedAt: number;
+  notes: NoteEntry[];
+}
+
 export interface ClientState {
   status: ClientStatus;
   reason: RejectReason | null;
@@ -36,6 +55,8 @@ export interface ClientState {
   imageUrl: string | null;
   /** Bumps each time new content lands, so the UI can mark the moment. */
   stageVersion: number;
+  /** Every sheet seen in this room, oldest first. */
+  notes: NoteEntry[];
 }
 
 export interface SavedJoin {
@@ -46,6 +67,9 @@ export interface SavedJoin {
 const CLIENT_ID_KEY = 'livelearn.clientId';
 const NAME_KEY = 'livelearn.name';
 const joinKey = (code: string) => `livelearn.join.${code}`;
+const notesKey = (code: string) => `notes:${code}`;
+const NOTES_INDEX_KEY = 'livelearn.notesIndex';
+const NOTES_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function clientId(): string {
   let id = readJson<string>(CLIENT_ID_KEY);
@@ -60,6 +84,28 @@ export const loadSavedJoin = (code: string) => readJson<SavedJoin>(joinKey(code)
 export const lastUsedName = () => readJson<string>(NAME_KEY) ?? '';
 export const forgetJoin = (code: string) => removeKey(joinKey(code));
 
+/** Notes are deleted from the device 30 days after they were last updated. */
+function pruneOldNotes(): void {
+  const index = readJson<Record<string, number>>(NOTES_INDEX_KEY) ?? {};
+  const now = Date.now();
+  let changed = false;
+  for (const [code, savedAt] of Object.entries(index)) {
+    if (now - savedAt > NOTES_TTL_MS) {
+      void idbDel(notesKey(code)).catch(() => undefined);
+      delete index[code];
+      changed = true;
+    }
+  }
+  if (changed) writeJson(NOTES_INDEX_KEY, index);
+}
+
+function touchNotesIndex(code: string, remove = false): void {
+  const index = readJson<Record<string, number>>(NOTES_INDEX_KEY) ?? {};
+  if (remove) delete index[code];
+  else index[code] = Date.now();
+  writeJson(NOTES_INDEX_KEY, index);
+}
+
 const IMAGE_CACHE_SIZE = 30;
 const terminal: ClientStatus[] = ['rejected', 'replaced', 'ended', 'error'];
 
@@ -70,6 +116,7 @@ export class ClientRoom extends Store<ClientState> {
   private redialTimer: ReturnType<typeof setTimeout> | undefined;
   private openTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private notesTimer: ReturnType<typeof setTimeout> | undefined;
   private lastHeard = 0;
   private attempts = 0;
   private everJoined = false;
@@ -89,15 +136,22 @@ export class ClientRoom extends Store<ClientState> {
       stage: { kind: 'empty' },
       imageUrl: null,
       stageVersion: 0,
+      notes: [],
     });
   }
 
   start(): void {
+    pruneOldNotes();
+    void this.loadNotes();
     this.openPeer();
   }
 
   /** Stop without forgetting the saved name/password (page closed). */
   stop(): void {
+    if (this.notesTimer) {
+      clearTimeout(this.notesTimer);
+      void this.saveNotes();
+    }
     this.stopped = true;
     clearTimeout(this.redialTimer);
     clearTimeout(this.openTimer);
@@ -116,6 +170,23 @@ export class ClientRoom extends Store<ClientState> {
     if (!this.conn?.open || this.state.status !== 'joined') return false;
     this.send({ t: 'answer', itemId, value });
     return true;
+  }
+
+  /** Mark a sheet "I'm lost" / "Got it" (or clear it). Kept locally even when offline. */
+  signal(itemId: string, value: Signal | null): void {
+    this.setState({
+      notes: this.state.notes.map((n) => (n.itemId === itemId ? { ...n, signal: value } : n)),
+    });
+    this.saveNotesSoon();
+    if (this.conn?.open && this.state.status === 'joined') this.send({ t: 'signal', itemId, value });
+  }
+
+  async deleteNotes(): Promise<void> {
+    clearTimeout(this.notesTimer);
+    this.notesTimer = undefined;
+    this.setState({ notes: [] });
+    touchNotesIndex(this.code, true);
+    await idbDel(notesKey(this.code)).catch(() => undefined);
   }
 
   // ------------------------------------------------------------- connection
@@ -248,18 +319,31 @@ export class ClientRoom extends Store<ClientState> {
         writeJson(joinKey(this.code), this.join);
         writeJson(NAME_KEY, this.join.name);
         this.setState({ status: 'joined', roomName: msg.roomName, name: msg.name, reason: null });
+        // Re-send marks made while offline so the host's counts stay right.
+        for (const n of this.state.notes) {
+          if (n.signal) this.send({ t: 'signal', itemId: n.itemId, value: n.signal });
+        }
         break;
       case 'reject':
         this.setState({ status: 'rejected', reason: msg.reason });
         if (msg.reason === 'password') forgetJoin(this.code);
         this.stop();
         break;
-      case 'image':
+      case 'image': {
         this.cacheImage(msg.imageId, msg.dataUrl);
+        const patch: Partial<ClientState> = {};
         if (this.state.stage.kind === 'image' && this.state.stage.imageId === msg.imageId) {
-          this.setState({ imageUrl: msg.dataUrl });
+          patch.imageUrl = msg.dataUrl;
         }
+        if (this.state.notes.some((n) => n.stage.kind === 'image' && n.stage.imageId === msg.imageId)) {
+          patch.notes = this.state.notes.map((n) =>
+            n.stage.kind === 'image' && n.stage.imageId === msg.imageId ? { ...n, imageUrl: msg.dataUrl } : n,
+          );
+          this.saveNotesSoon();
+        }
+        this.setState(patch);
         break;
+      }
       case 'stage':
         this.applyStage(msg.stage);
         break;
@@ -279,7 +363,10 @@ export class ClientRoom extends Store<ClientState> {
 
   private applyStage(stage: StageView): void {
     const prev = this.state.stage;
-    const isNew = !('itemId' in prev) || !('itemId' in stage) || prev.itemId !== stage.itemId ||
+    const isNew =
+      !('itemId' in prev) ||
+      !('itemId' in stage) ||
+      prev.itemId !== stage.itemId ||
       (prev.kind === 'image' && stage.kind === 'image' && prev.imageId !== stage.imageId);
     let imageUrl: string | null = null;
     if (stage.kind === 'image') {
@@ -293,7 +380,23 @@ export class ClientRoom extends Store<ClientState> {
       stage,
       imageUrl,
       stageVersion: isNew ? this.state.stageVersion + 1 : this.state.stageVersion,
+      notes: stage.kind === 'empty' ? this.state.notes : this.upsertNote(stage, imageUrl),
     });
+    if (stage.kind !== 'empty') this.saveNotesSoon();
+  }
+
+  private upsertNote(stage: NoteEntry['stage'], imageUrl: string | null): NoteEntry[] {
+    const notes = this.state.notes;
+    const i = notes.findIndex((n) => n.itemId === stage.itemId);
+    if (i < 0) {
+      return [...notes, { itemId: stage.itemId, firstShownAt: Date.now(), stage, imageUrl, signal: null }];
+    }
+    const prev = notes[i];
+    // Keep the old picture until the new one arrives, unless the picture changed.
+    const samePicture = prev.stage.kind === 'image' && stage.kind === 'image' && prev.stage.imageId === stage.imageId;
+    const next = [...notes];
+    next[i] = { ...prev, stage, imageUrl: imageUrl ?? (samePicture ? prev.imageUrl : null) };
+    return next;
   }
 
   private cacheImage(imageId: string, dataUrl: string): void {
@@ -303,6 +406,61 @@ export class ClientRoom extends Store<ClientState> {
     while (this.images.size > IMAGE_CACHE_SIZE) {
       const oldest = this.images.keys().next().value as string;
       this.images.delete(oldest);
+    }
+  }
+
+  // ------------------------------------------------------------------ notes
+
+  private async loadNotes(): Promise<void> {
+    try {
+      const saved = await idbGet<SavedNotes>(notesKey(this.code));
+      if (!saved?.notes?.length) return;
+      // Anything already received this session wins over the saved copy.
+      const fresh = new Map(this.state.notes.map((n) => [n.itemId, n]));
+      const merged = saved.notes.map((old) => {
+        const now = fresh.get(old.itemId);
+        fresh.delete(old.itemId);
+        if (!now) return old;
+        return {
+          ...now,
+          firstShownAt: old.firstShownAt,
+          signal: now.signal ?? old.signal,
+          imageUrl: now.imageUrl ?? old.imageUrl,
+        };
+      });
+      for (const n of saved.notes) {
+        if (n.stage.kind === 'image' && n.imageUrl && !this.images.has(n.stage.imageId)) {
+          this.images.set(n.stage.imageId, n.imageUrl);
+        }
+      }
+      this.setState({
+        notes: [...merged, ...fresh.values()],
+        roomName: this.state.roomName || saved.roomName,
+      });
+    } catch (err) {
+      console.warn('[client] could not load notes', err);
+    }
+  }
+
+  private saveNotesSoon(): void {
+    clearTimeout(this.notesTimer);
+    this.notesTimer = setTimeout(() => void this.saveNotes(), 800);
+  }
+
+  private async saveNotes(): Promise<void> {
+    this.notesTimer = undefined;
+    if (!this.state.notes.length) return;
+    const data: SavedNotes = {
+      roomName: this.state.roomName,
+      learnerName: this.state.name,
+      savedAt: Date.now(),
+      notes: this.state.notes,
+    };
+    try {
+      await idbSet(notesKey(this.code), data);
+      touchNotesIndex(this.code);
+    } catch (err) {
+      console.warn('[client] could not save notes', err);
     }
   }
 }
