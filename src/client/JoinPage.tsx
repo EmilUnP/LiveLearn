@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { APP_NAME } from '../lib/config';
 import { formatCode, isValidCode } from '../lib/ids';
 import type { RejectReason } from '../lib/protocol';
@@ -195,6 +195,14 @@ function LiveRoom({
   const [showNotes, setShowNotes] = useState(false);
   const roomName = state.roomName || formatCode(code);
   const [saving, save] = useSaveNotes(roomName, state.name, state.notes, notify);
+
+  // Say why a sheet vanished from the timeline.
+  const seenRemovals = useRef(state.removedCount);
+  useEffect(() => {
+    const added = state.removedCount - seenRemovals.current;
+    seenRemovals.current = state.removedCount;
+    if (added > 0) notify(added === 1 ? 'The host removed a sheet' : `The host removed ${added} sheets`);
+  }, [state.removedCount, notify]);
 
   const liveId = 'itemId' in state.stage ? state.stage.itemId : null;
   const viewing = viewingId && viewingId !== liveId ? state.notes.find((n) => n.itemId === viewingId) : undefined;

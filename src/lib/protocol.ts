@@ -92,7 +92,11 @@ export type HostMsg =
   | { t: 'stage'; stage: StageView }
   | { t: 'replaced' }
   | { t: 'ended' }
-  | { t: 'pong' };
+  | { t: 'pong' }
+  /** The host deleted these sheets: remove them from learners' notes too. */
+  | { t: 'removed'; itemIds: string[] }
+  /** The host pressed Undo: bring these sheets back. */
+  | { t: 'restored'; itemIds: string[] };
 
 // ---------------------------------------------------------------------------
 // Wire helpers. PeerJS's JSON channel refuses any single message of 16300 bytes

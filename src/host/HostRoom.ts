@@ -53,7 +53,11 @@ export interface HostState {
   answers: Record<string, Record<string, AnswerValue>>;
   /** signals[itemId][clientId]: anonymous "lost" / "got it" marks */
   signals: Record<string, Record<string, Signal>>;
+  /** Deleted sheet ids, re-sent on join so learners who were away drop them too. */
+  removedIds: string[];
 }
+
+const MAX_REMOVED_IDS = 500;
 
 interface Link {
   key: string;
@@ -70,6 +74,7 @@ interface Persisted {
   liveId: string | null;
   answers: HostState['answers'];
   signals?: HostState['signals'];
+  removedIds?: string[];
   participants: Participant[];
 }
 
@@ -201,7 +206,13 @@ export class HostRoom extends Store<HostState> {
       participants: [],
       answers: {},
       signals: {},
+      removedIds: [],
     });
+  }
+
+  /** Sends to everyone who has joined (not to connections still at the password step). */
+  private sendToJoined(msg: HostMsg): void {
+    for (const link of this.links.values()) if (link.clientId) this.send(link, msg);
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -215,6 +226,7 @@ export class HostRoom extends Store<HostState> {
           liveId: saved.liveId ?? null,
           answers: saved.answers ?? {},
           signals: saved.signals ?? {},
+          removedIds: saved.removedIds ?? [],
           participants: (saved.participants ?? []).map((p) => ({ ...p, online: false })),
         });
       }
@@ -412,6 +424,7 @@ export class HostRoom extends Store<HostState> {
     });
     this.persistSoon();
     this.send(link, { t: 'welcome', roomName: this.state.config.name, name });
+    if (this.state.removedIds.length) this.send(link, { t: 'removed', itemIds: this.state.removedIds });
     this.pushStage(link);
   }
 
@@ -585,9 +598,12 @@ export class HostRoom extends Store<HostState> {
       liveId: removed.wasLive ? null : this.state.liveId,
       answers,
       signals,
+      removedIds: [...this.state.removedIds.filter((r) => r !== id), id].slice(-MAX_REMOVED_IDS),
     });
     this.persistSoon();
     if (removed.wasLive) this.broadcast();
+    // Learners keep every sheet they saw, so tell them to drop this one too.
+    this.sendToJoined({ t: 'removed', itemIds: [id] });
     return removed;
   }
 
@@ -601,7 +617,9 @@ export class HostRoom extends Store<HostState> {
       items,
       answers: removed.answers ? { ...this.state.answers, [item.id]: removed.answers } : this.state.answers,
       signals: removed.signals ? { ...this.state.signals, [item.id]: removed.signals } : this.state.signals,
+      removedIds: this.state.removedIds.filter((r) => r !== item.id),
     });
+    this.sendToJoined({ t: 'restored', itemIds: [item.id] });
     // Only take the screen back if nothing else was shown in the meantime.
     if (removed.wasLive && this.state.liveId === null) this.setLive(item.id);
     else this.persistSoon();
@@ -646,8 +664,8 @@ export class HostRoom extends Store<HostState> {
 
   private async persistNow(): Promise<void> {
     this.saveTimer = undefined;
-    const { items, liveId, answers, signals, participants, config } = this.state;
-    const data: Persisted = { items, liveId, answers, signals, participants };
+    const { items, liveId, answers, signals, removedIds, participants, config } = this.state;
+    const data: Persisted = { items, liveId, answers, signals, removedIds, participants };
     try {
       await idbSet(dataKey(config.code), data);
     } catch (err) {

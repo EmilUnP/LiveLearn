@@ -57,7 +57,12 @@ export interface ClientState {
   stageVersion: number;
   /** Every sheet seen in this room, oldest first. */
   notes: NoteEntry[];
+  /** How many sheets the host has deleted from these notes this session. */
+  removedCount: number;
 }
+
+/** How long a deleted sheet is kept hidden (so the host's Undo can bring it back) before it is wiped. */
+const PURGE_AFTER_MS = 10000;
 
 export interface SavedJoin {
   name: string;
@@ -117,6 +122,11 @@ export class ClientRoom extends Store<ClientState> {
   private openTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private notesTimer: ReturnType<typeof setTimeout> | undefined;
+  private purgeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Sheets the host deleted, hidden but kept briefly in case the host presses Undo. */
+  private pendingRemoval = new Map<string, NoteEntry>();
+  /** Every sheet id the host has deleted, so saved notes never bring one back. */
+  private tombstones = new Set<string>();
   private lastHeard = 0;
   private attempts = 0;
   private everJoined = false;
@@ -137,6 +147,7 @@ export class ClientRoom extends Store<ClientState> {
       imageUrl: null,
       stageVersion: 0,
       notes: [],
+      removedCount: 0,
     });
   }
 
@@ -153,6 +164,7 @@ export class ClientRoom extends Store<ClientState> {
       void this.saveNotes();
     }
     this.stopped = true;
+    this.purgeRemoved();
     clearTimeout(this.redialTimer);
     clearTimeout(this.openTimer);
     clearInterval(this.pingTimer);
@@ -358,10 +370,65 @@ export class ClientRoom extends Store<ClientState> {
         break;
       case 'pong':
         break;
+      case 'removed':
+        if (Array.isArray(msg.itemIds)) this.removeNotes(msg.itemIds);
+        break;
+      case 'restored':
+        if (Array.isArray(msg.itemIds)) this.restoreNotes(msg.itemIds);
+        break;
     }
   }
 
+  /** The host deleted sheets: hide them now, wipe them for good shortly after. */
+  private removeNotes(itemIds: unknown[]): void {
+    const ids = new Set(itemIds.filter((id): id is string => typeof id === 'string'));
+    ids.forEach((id) => this.tombstones.add(id));
+    const gone = this.state.notes.filter((n) => ids.has(n.itemId));
+    if (!gone.length) return;
+    for (const n of gone) this.pendingRemoval.set(n.itemId, n);
+    this.setState({
+      notes: this.state.notes.filter((n) => !ids.has(n.itemId)),
+      removedCount: this.state.removedCount + gone.length,
+    });
+    this.saveNotesSoon();
+    clearTimeout(this.purgeTimer);
+    this.purgeTimer = setTimeout(() => this.purgeRemoved(), PURGE_AFTER_MS);
+  }
+
+  /** The host pressed Undo: put the sheets back in their place. */
+  private restoreNotes(itemIds: unknown[]): void {
+    let notes = this.state.notes;
+    let restored = 0;
+    for (const id of itemIds) {
+      if (typeof id !== 'string') continue;
+      this.tombstones.delete(id);
+      const entry = this.pendingRemoval.get(id);
+      if (!entry) continue;
+      this.pendingRemoval.delete(id);
+      if (notes.some((n) => n.itemId === id)) continue;
+      const at = notes.findIndex((n) => n.firstShownAt > entry.firstShownAt);
+      notes = at < 0 ? [...notes, entry] : [...notes.slice(0, at), entry, ...notes.slice(at)];
+      restored += 1;
+    }
+    if (restored) {
+      this.setState({ notes, removedCount: Math.max(0, this.state.removedCount - restored) });
+      this.saveNotesSoon();
+    }
+  }
+
+  /** Forget deleted sheets completely, including their pictures in memory. */
+  private purgeRemoved(): void {
+    clearTimeout(this.purgeTimer);
+    this.purgeTimer = undefined;
+    for (const entry of this.pendingRemoval.values()) {
+      if (entry.stage.kind === 'image') this.images.delete(entry.stage.imageId);
+    }
+    this.pendingRemoval.clear();
+  }
+
   private applyStage(stage: StageView): void {
+    // A deleted sheet showing up again means the host brought it back.
+    if (stage.kind !== 'empty' && this.tombstones.has(stage.itemId)) this.restoreNotes([stage.itemId]);
     const prev = this.state.stage;
     const isNew =
       !('itemId' in prev) ||
@@ -415,6 +482,8 @@ export class ClientRoom extends Store<ClientState> {
     try {
       const saved = await idbGet<SavedNotes>(notesKey(this.code));
       if (!saved?.notes?.length) return;
+      // A deletion may have arrived before the saved notes finished loading.
+      saved.notes = saved.notes.filter((n) => !this.tombstones.has(n.itemId));
       // Anything already received this session wins over the saved copy.
       const fresh = new Map(this.state.notes.map((n) => [n.itemId, n]));
       const merged = saved.notes.map((old) => {
