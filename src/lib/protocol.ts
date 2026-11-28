@@ -96,7 +96,15 @@ export type HostMsg =
   /** The host deleted these sheets: remove them from learners' notes too. */
   | { t: 'removed'; itemIds: string[] }
   /** The host pressed Undo: bring these sheets back. */
-  | { t: 'restored'; itemIds: string[] };
+  | { t: 'restored'; itemIds: string[] }
+  /** Sheets shown while this learner was disconnected, oldest first, so their notes have no gaps. */
+  | { t: 'missed'; sheets: MissedSheet[] };
+
+export interface MissedSheet {
+  stage: Exclude<StageView, { kind: 'empty' }>;
+  /** When the host showed it (host clock). */
+  shownAt: number;
+}
 
 // ---------------------------------------------------------------------------
 // Wire helpers. PeerJS's JSON channel refuses any single message of 16300 bytes

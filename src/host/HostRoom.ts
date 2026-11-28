@@ -16,6 +16,7 @@ import {
   type HostMsg,
   type ImageItem,
   type Item,
+  type MissedSheet,
   type QuestionItem,
   type QuestionResults,
   type RejectReason,
@@ -37,7 +38,20 @@ export interface Participant {
   name: string;
   online: boolean;
   joinedAt: number;
+  /** While offline: the last time we heard from them, so sheets shown since can be caught up. */
+  awaySince?: number;
 }
+
+/** One moment a sheet went live. */
+export interface ShownEntry {
+  itemId: string;
+  at: number;
+}
+
+const MAX_SHOWN_LOG = 500;
+/** Sheets shown this long before the last message heard still count as possibly missed. */
+const MISSED_SLACK_MS = 2000;
+const MAX_MISSED = 40;
 
 export type HostStatus = 'starting' | 'online' | 'reconnecting' | 'error' | 'ended';
 
@@ -55,6 +69,8 @@ export interface HostState {
   signals: Record<string, Record<string, Signal>>;
   /** Deleted sheet ids, re-sent on join so learners who were away drop them too. */
   removedIds: string[];
+  /** Every time a sheet went live, oldest first, so people who drop out can catch up. */
+  shownLog: ShownEntry[];
 }
 
 const MAX_REMOVED_IDS = 500;
@@ -75,6 +91,7 @@ interface Persisted {
   answers: HostState['answers'];
   signals?: HostState['signals'];
   removedIds?: string[];
+  shownLog?: ShownEntry[];
   participants: Participant[];
 }
 
@@ -207,6 +224,7 @@ export class HostRoom extends Store<HostState> {
       answers: {},
       signals: {},
       removedIds: [],
+      shownLog: [],
     });
   }
 
@@ -227,6 +245,7 @@ export class HostRoom extends Store<HostState> {
           answers: saved.answers ?? {},
           signals: saved.signals ?? {},
           removedIds: saved.removedIds ?? [],
+          shownLog: saved.shownLog ?? [],
           participants: (saved.participants ?? []).map((p) => ({ ...p, online: false })),
         });
       }
@@ -351,9 +370,30 @@ export class HostRoom extends Store<HostState> {
     if (!clientId) return;
     const stillHere = [...this.links.values()].some((l) => l.clientId === clientId);
     if (stillHere) return;
+    // A phone that locked goes quiet well before we notice, so "away" starts at the
+    // last message heard, not now.
     this.setState({
-      participants: this.state.participants.map((p) => (p.clientId === clientId ? { ...p, online: false } : p)),
+      participants: this.state.participants.map((p) =>
+        p.clientId === clientId ? { ...p, online: false, awaySince: link.lastSeen } : p,
+      ),
     });
+    this.persistSoon();
+  }
+
+  /** Sheets that went live since `since`, minus the live one and deleted ones, oldest first. */
+  private shownSince(since: number, clientId: string): MissedSheet[] {
+    const seen = new Set<string>();
+    const sheets: MissedSheet[] = [];
+    for (const entry of this.state.shownLog) {
+      if (entry.at < since - MISSED_SLACK_MS || entry.itemId === this.state.liveId || seen.has(entry.itemId)) continue;
+      const item = this.state.items.find((i) => i.id === entry.itemId);
+      if (!item) continue;
+      const stage = buildStage(item, this.state.answers, clientId);
+      if (stage.kind === 'empty') continue;
+      seen.add(entry.itemId);
+      sheets.push({ stage, shownAt: entry.at });
+    }
+    return sheets.slice(-MAX_MISSED);
   }
 
   private send(link: Link, msg: HostMsg): void {
@@ -400,9 +440,15 @@ export class HostRoom extends Store<HostState> {
     const online = this.state.participants.filter((p) => p.online && p.clientId !== clientId).length;
     if (online >= MAX_PARTICIPANTS) return this.reject(link, 'full');
 
-    // Same person joining again (new tab, reload): the newest connection wins.
+    const existing = this.state.participants.find((p) => p.clientId === clientId);
+    // Coming back after a drop: catch them up from the last time we heard from them.
+    let awaySince = existing && !existing.online ? existing.awaySince : undefined;
+
+    // Same person joining again (new tab, reload, or a phone back before we noticed it
+    // had gone): the newest connection wins.
     for (const other of this.links.values()) {
       if (other !== link && other.clientId === clientId) {
+        awaySince = Math.min(awaySince ?? Infinity, other.lastSeen);
         this.send(other, { t: 'replaced' });
         other.clientId = null;
         setTimeout(() => other.conn.close(), 300);
@@ -410,7 +456,6 @@ export class HostRoom extends Store<HostState> {
     }
 
     link.clientId = clientId;
-    const existing = this.state.participants.find((p) => p.clientId === clientId);
     const participant: Participant = {
       clientId,
       name,
@@ -425,6 +470,10 @@ export class HostRoom extends Store<HostState> {
     this.persistSoon();
     this.send(link, { t: 'welcome', roomName: this.state.config.name, name });
     if (this.state.removedIds.length) this.send(link, { t: 'removed', itemIds: this.state.removedIds });
+    if (awaySince !== undefined) {
+      const sheets = this.shownSince(awaySince, clientId);
+      if (sheets.length) this.send(link, { t: 'missed', sheets });
+    }
     this.pushStage(link);
   }
 
@@ -636,7 +685,11 @@ export class HostRoom extends Store<HostState> {
   }
 
   setLive(id: string | null): void {
-    this.setState({ liveId: id });
+    const shownLog =
+      id && id !== this.state.liveId
+        ? [...this.state.shownLog, { itemId: id, at: Date.now() }].slice(-MAX_SHOWN_LOG)
+        : this.state.shownLog;
+    this.setState({ liveId: id, shownLog });
     this.persistSoon();
     this.broadcast();
   }
@@ -664,8 +717,8 @@ export class HostRoom extends Store<HostState> {
 
   private async persistNow(): Promise<void> {
     this.saveTimer = undefined;
-    const { items, liveId, answers, signals, removedIds, participants, config } = this.state;
-    const data: Persisted = { items, liveId, answers, signals, removedIds, participants };
+    const { items, liveId, answers, signals, removedIds, shownLog, participants, config } = this.state;
+    const data: Persisted = { items, liveId, answers, signals, removedIds, shownLog, participants };
     try {
       await idbSet(dataKey(config.code), data);
     } catch (err) {

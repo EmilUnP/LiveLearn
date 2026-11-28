@@ -13,6 +13,7 @@ import {
   type AnswerValue,
   type ClientMsg,
   type HostMsg,
+  type MissedSheet,
   type RejectReason,
   type Signal,
   type StageView,
@@ -59,6 +60,10 @@ export interface ClientState {
   notes: NoteEntry[];
   /** How many sheets the host has deleted from these notes this session. */
   removedCount: number;
+  /** The last batch of sheets that arrived after a reconnect because they were missed. */
+  catchUp: { ids: string[]; at: number } | null;
+  /** Answers given offline that could not be sent, because the question closed meanwhile. */
+  droppedAnswers: number;
 }
 
 /** How long a deleted sheet is kept hidden (so the host's Undo can bring it back) before it is wiped. */
@@ -112,6 +117,8 @@ function touchNotesIndex(code: string, remove = false): void {
 }
 
 const IMAGE_CACHE_SIZE = 30;
+/** At most this many missed sheets are taken in one catch-up. */
+const MAX_MISSED = 40;
 const terminal: ClientStatus[] = ['rejected', 'replaced', 'ended', 'error'];
 
 export class ClientRoom extends Store<ClientState> {
@@ -127,6 +134,10 @@ export class ClientRoom extends Store<ClientState> {
   private pendingRemoval = new Map<string, NoteEntry>();
   /** Every sheet id the host has deleted, so saved notes never bring one back. */
   private tombstones = new Set<string>();
+  /** The latest answer the host has not confirmed yet. */
+  private unconfirmed: { itemId: string; value: AnswerValue } | null = null;
+  /** Set on rejoin: the first stage after it decides what happens to an unconfirmed answer. */
+  private settleAnswerOnStage = false;
   private lastHeard = 0;
   private attempts = 0;
   private everJoined = false;
@@ -148,6 +159,8 @@ export class ClientRoom extends Store<ClientState> {
       stageVersion: 0,
       notes: [],
       removedCount: 0,
+      catchUp: null,
+      droppedAnswers: 0,
     });
   }
 
@@ -212,9 +225,15 @@ export class ClientRoom extends Store<ClientState> {
     this.stop();
   }
 
+  /**
+   * Sends an answer, or holds it while reconnecting. Either way it is kept until the host
+   * echoes it back, because a phone that just woke up can send into a dead connection.
+   */
   answer(itemId: string, value: AnswerValue): boolean {
-    if (!this.conn?.open || this.state.status !== 'joined') return false;
-    this.send({ t: 'answer', itemId, value });
+    const connected = !!this.conn?.open && this.state.status === 'joined';
+    if (!connected && this.state.status !== 'reconnecting') return false;
+    this.unconfirmed = { itemId, value };
+    if (connected) this.send({ t: 'answer', itemId, value });
     return true;
   }
 
@@ -369,6 +388,9 @@ export class ClientRoom extends Store<ClientState> {
         for (const n of this.state.notes) {
           if (n.signal) this.send({ t: 'signal', itemId: n.itemId, value: n.signal });
         }
+        // Picture requests sent on the old connection may never have been answered.
+        this.requested.clear();
+        this.settleAnswerOnStage = !!this.unconfirmed;
         break;
       case 'reject':
         this.setState({ status: 'rejected', reason: msg.reason });
@@ -410,7 +432,68 @@ export class ClientRoom extends Store<ClientState> {
       case 'restored':
         if (Array.isArray(msg.itemIds)) this.restoreNotes(msg.itemIds);
         break;
+      case 'missed':
+        if (Array.isArray(msg.sheets)) this.addMissed(msg.sheets);
+        break;
     }
+  }
+
+  /** Sheets shown while this phone was away: add the ones not in the notes yet, in order. */
+  private addMissed(sheets: unknown[]): void {
+    const have = new Set(this.state.notes.map((n) => n.itemId));
+    const added: NoteEntry[] = [];
+    for (const raw of sheets.slice(0, MAX_MISSED)) {
+      const { stage, shownAt } = (raw ?? {}) as Partial<MissedSheet>;
+      if (!stage || typeof stage !== 'object' || !('itemId' in stage) || typeof stage.itemId !== 'string') continue;
+      if (have.has(stage.itemId) || this.tombstones.has(stage.itemId)) continue;
+      have.add(stage.itemId);
+      let imageUrl: string | null = null;
+      if (stage.kind === 'image') {
+        imageUrl = this.images.get(stage.imageId) ?? null;
+        if (!imageUrl) this.requestImage(stage.imageId);
+      }
+      const at = typeof shownAt === 'number' && Number.isFinite(shownAt) ? shownAt : Date.now();
+      added.push({ itemId: stage.itemId, firstShownAt: at, stage, imageUrl, signal: null });
+    }
+    if (!added.length) return;
+    this.setState({
+      notes: [...this.state.notes, ...added],
+      catchUp: { ids: added.map((n) => n.itemId), at: Date.now() },
+    });
+    this.saveNotesSoon();
+  }
+
+  private requestImage(imageId: string): void {
+    if (this.requested.has(imageId)) return;
+    this.requested.add(imageId);
+    this.send({ t: 'need', imageId });
+  }
+
+  /**
+   * Keeps an answer until the host shows it back. Right after a rejoin, the first stage
+   * says whether it got through, still needs sending, or can no longer be sent.
+   */
+  private settleAnswer(stage: StageView): void {
+    const pending = this.unconfirmed;
+    if (!pending) return;
+    const sameQuestion = stage.kind === 'question' && stage.itemId === pending.itemId;
+    if (sameQuestion && stage.myAnswer === pending.value) {
+      this.unconfirmed = null; // the host has it
+      this.settleAnswerOnStage = false;
+      return;
+    }
+    if (!this.settleAnswerOnStage) {
+      // Connected all along: a different sheet means this answer was dealt with.
+      if (!sameQuestion) this.unconfirmed = null;
+      return;
+    }
+    this.settleAnswerOnStage = false;
+    if (sameQuestion && !stage.locked) {
+      this.send({ t: 'answer', itemId: pending.itemId, value: pending.value });
+      return;
+    }
+    this.unconfirmed = null;
+    this.setState({ droppedAnswers: this.state.droppedAnswers + 1 });
   }
 
   /** The host deleted sheets: hide them now, wipe them for good shortly after. */
@@ -472,11 +555,9 @@ export class ClientRoom extends Store<ClientState> {
     let imageUrl: string | null = null;
     if (stage.kind === 'image') {
       imageUrl = this.images.get(stage.imageId) ?? null;
-      if (!imageUrl && !this.requested.has(stage.imageId)) {
-        this.requested.add(stage.imageId);
-        this.send({ t: 'need', imageId: stage.imageId });
-      }
+      if (!imageUrl) this.requestImage(stage.imageId);
     }
+    this.settleAnswer(stage);
     this.setState({
       stage,
       imageUrl,

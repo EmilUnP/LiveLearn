@@ -228,6 +228,24 @@ function LiveRoom({
   const viewing = viewingId && viewingId !== liveId ? state.notes.find((n) => n.itemId === viewingId) : undefined;
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  // Back after a drop: say what was caught up, and offer to look at it.
+  const catchUp = state.catchUp;
+  useEffect(() => {
+    if (!catchUp) return;
+    const n = catchUp.ids.length;
+    notify(n === 1 ? 'You missed a sheet while offline. It is in your notes now.' : `You missed ${n} sheets while offline. They are in your notes now.`, {
+      label: 'See',
+      run: () => setViewingId(catchUp.ids[0]),
+    });
+  }, [catchUp, notify]);
+
+  const seenDropped = useRef(state.droppedAnswers);
+  useEffect(() => {
+    if (state.droppedAnswers <= seenDropped.current) return;
+    seenDropped.current = state.droppedAnswers;
+    notify('Your answer could not be sent: the question closed while you were offline.');
+  }, [state.droppedAnswers, notify]);
+
   // Keep the phone awake while in the room; a locked screen drops the connection.
   useWakeLock(!terminalStatuses.includes(state.status));
 
@@ -364,6 +382,7 @@ function LiveRoom({
               imageUrl={state.imageUrl}
               enterKey={state.stageVersion}
               mode="participant"
+              offline={state.status !== 'joined'}
               onAnswer={(value) => (state.stage.kind === 'question' ? room.answer(state.stage.itemId, value) : false)}
             />
           )}

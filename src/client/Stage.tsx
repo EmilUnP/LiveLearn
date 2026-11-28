@@ -14,18 +14,20 @@ interface StageProps {
   enterKey: string | number;
   mode: Mode;
   onAnswer?: (value: AnswerValue) => boolean;
+  /** The connection is down: answers are held and sent once it is back. */
+  offline?: boolean;
 }
 
 const LETTERS = 'ABCDEFGHIJ';
 
-export function Stage({ view, imageUrl, enterKey, mode, onAnswer }: StageProps) {
+export function Stage({ view, imageUrl, enterKey, mode, onAnswer, offline = false }: StageProps) {
   return (
     <div className="stage">
       <div key={enterKey} className="stage-enter">
         {view.kind === 'empty' && <EmptyStage mode={mode} />}
         {view.kind === 'image' && <ImageStage view={view} url={imageUrl} mode={mode} />}
         {view.kind === 'text' && <p className="stage-text">{view.text || ' '}</p>}
-        {view.kind === 'question' && <QuestionStage view={view} mode={mode} onAnswer={onAnswer} />}
+        {view.kind === 'question' && <QuestionStage view={view} mode={mode} onAnswer={onAnswer} offline={offline} />}
       </div>
       {mode === 'participant' && (
         <p className="sr-only" aria-live="polite">
@@ -112,10 +114,12 @@ function QuestionStage({
   view,
   mode,
   onAnswer,
+  offline,
 }: {
   view: Extract<StageView, { kind: 'question' }>;
   mode: Mode;
   onAnswer?: (value: AnswerValue) => boolean;
+  offline: boolean;
 }) {
   const interactive = mode === 'participant' && !view.locked && !!onAnswer;
   const [pending, setPending] = useState<AnswerValue | null>(null);
@@ -131,6 +135,11 @@ function QuestionStage({
     if (pending !== null && view.myAnswer === pending) setPending(null);
   }, [view.myAnswer, pending]);
 
+  // Closed before a held answer got through: stop showing it as chosen.
+  useEffect(() => {
+    if (view.locked) setPending(null);
+  }, [view.locked]);
+
   const chosen = pending ?? view.myAnswer;
   const results = view.results;
 
@@ -143,6 +152,8 @@ function QuestionStage({
   if (mode === 'preview') hint = view.locked ? 'Answers are closed.' : 'This is what people see.';
   else if (mode === 'history') hint = view.myAnswer !== null ? 'Your answer is marked.' : 'You did not answer this one.';
   else if (view.locked) hint = 'Answers are closed.';
+  else if (offline && pending !== null) hint = "You're offline. Your answer is saved and sends as soon as you're back.";
+  else if (offline) hint = "You're offline. You can still answer: it sends as soon as you're back.";
   else if (view.myAnswer !== null) hint = 'Answer sent. You can change it until the host closes answers.';
   else hint = view.qtype === 'choice' ? 'Tap an answer.' : 'Type your answer and send it.';
 
