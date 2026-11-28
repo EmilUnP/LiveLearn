@@ -1,0 +1,82 @@
+import { useEffect, useRef } from 'react';
+import type { Item } from '../lib/protocol';
+import { Icon } from '../ui';
+import { itemLabel, type HostState } from './HostRoom';
+
+const kindName: Record<Item['kind'], string> = { image: 'Picture', text: 'Text', question: 'Question' };
+
+export function Library({
+  state,
+  selectedId,
+  onSelect,
+}: {
+  state: HostState;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const count = state.items.length;
+  const prevCount = useRef(count);
+
+  // Bring a newly added sheet into view.
+  useEffect(() => {
+    if (count > prevCount.current) {
+      listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+    }
+    prevCount.current = count;
+  }, [count, selectedId]);
+
+  if (!count) {
+    return (
+      <div className="library">
+        <p className="library-empty">Your sheets collect here: pictures, screen snapshots, questions and notes.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="library" ref={listRef} role="list" aria-label="Sheets">
+      {state.items.map((item) => {
+        const live = item.id === state.liveId;
+        const label = itemLabel(item);
+        const answers = item.kind === 'question' ? Object.keys(state.answers[item.id] ?? {}).length : 0;
+        return (
+          <div role="listitem" key={item.id}>
+            <button
+              type="button"
+              className={`sheet${live ? ' is-live' : ''}`}
+              aria-current={item.id === selectedId}
+              onClick={() => onSelect(item.id)}
+            >
+              <span className="sheet-thumb" aria-hidden="true">
+                {item.kind === 'image' ? (
+                  <img src={item.dataUrl} alt="" />
+                ) : (
+                  <Icon name={item.kind === 'question' ? 'question' : 'text'} size={20} />
+                )}
+              </span>
+              <span className="sheet-body">
+                <span className={`sheet-title${label ? '' : ' is-placeholder'}`}>
+                  {label || (item.kind === 'question' ? 'Untitled question' : 'Empty note')}
+                </span>
+                <span className="sheet-meta">
+                  {live && <span className="live-word">Live</span>}
+                  {item.kind === 'image' ? (
+                    item.caption && <span>{item.source === 'file' ? 'Picture' : 'Screen'}</span>
+                  ) : (
+                    <span>{kindName[item.kind]}</span>
+                  )}
+                  {item.kind === 'question' && answers > 0 && (
+                    <span>
+                      {answers} {answers === 1 ? 'answer' : 'answers'}
+                    </span>
+                  )}
+                </span>
+              </span>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

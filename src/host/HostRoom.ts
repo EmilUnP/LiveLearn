@@ -1,0 +1,583 @@
+// The host's browser *is* the room server. It claims a PeerJS id derived from
+// the room code, accepts a direct WebRTC data connection from each participant,
+// checks the password, and pushes whatever is on stage to everyone.
+
+import { Peer, type DataConnection } from 'peerjs';
+import { hostPeerId, MAX_PARTICIPANTS, peerOptions } from '../lib/config';
+import { idbDel, idbGet, idbSet } from '../lib/idb';
+import { randomId } from '../lib/ids';
+import type { PreparedImage } from '../lib/image';
+import {
+  Assembler,
+  PROTOCOL_VERSION,
+  sendMessage,
+  type AnswerValue,
+  type ClientMsg,
+  type HostMsg,
+  type ImageItem,
+  type Item,
+  type QuestionItem,
+  type QuestionResults,
+  type RejectReason,
+  type StageView,
+} from '../lib/protocol';
+import { readJson, removeKey, writeJson } from '../lib/storage';
+import { Store } from '../lib/store';
+
+export interface RoomConfig {
+  code: string;
+  name: string;
+  password: string;
+  createdAt: number;
+}
+
+export interface Participant {
+  clientId: string;
+  name: string;
+  online: boolean;
+  joinedAt: number;
+}
+
+export type HostStatus = 'starting' | 'online' | 'reconnecting' | 'error' | 'ended';
+
+export interface HostState {
+  loaded: boolean;
+  status: HostStatus;
+  error: string | null;
+  config: RoomConfig;
+  items: Item[];
+  liveId: string | null;
+  participants: Participant[];
+  /** answers[itemId][clientId] */
+  answers: Record<string, Record<string, AnswerValue>>;
+}
+
+interface Link {
+  key: string;
+  conn: DataConnection;
+  clientId: string | null;
+  sentImages: Set<string>;
+  assembler: Assembler;
+  lastStage: string | null;
+  lastSeen: number;
+}
+
+interface Persisted {
+  items: Item[];
+  liveId: string | null;
+  answers: HostState['answers'];
+  participants: Participant[];
+}
+
+const CONFIG_KEY = 'livelearn.host.v1';
+const dataKey = (code: string) => `room:${code}`;
+
+export const loadHostConfig = () => readJson<RoomConfig>(CONFIG_KEY);
+export const saveHostConfig = (c: RoomConfig) => writeJson(CONFIG_KEY, c);
+
+export function resultsFor(item: QuestionItem, answers: HostState['answers']): QuestionResults {
+  const counts = item.options.map(() => 0);
+  const texts: string[] = [];
+  const byClient = answers[item.id] ?? {};
+  let total = 0;
+  for (const value of Object.values(byClient)) {
+    if (item.qtype === 'choice' && typeof value === 'number' && value < counts.length) {
+      counts[value] += 1;
+      total += 1;
+    } else if (item.qtype === 'open' && typeof value === 'string') {
+      texts.push(value);
+      total += 1;
+    }
+  }
+  return { total, counts, texts: texts.slice(-150) };
+}
+
+/** What one person sees for a given sheet. `clientId` null = host preview. */
+export function buildStage(item: Item | null, answers: HostState['answers'], clientId: string | null): StageView {
+  if (!item) return { kind: 'empty' };
+  switch (item.kind) {
+    case 'image':
+      return {
+        kind: 'image',
+        itemId: item.id,
+        imageId: item.imageId,
+        caption: item.caption,
+        width: item.width,
+        height: item.height,
+      };
+    case 'text':
+      return { kind: 'text', itemId: item.id, text: item.text };
+    case 'question':
+      return {
+        kind: 'question',
+        itemId: item.id,
+        prompt: item.prompt,
+        qtype: item.qtype,
+        options: item.options,
+        locked: item.locked,
+        myAnswer: clientId ? (answers[item.id]?.[clientId] ?? null) : null,
+        results: item.showResults ? resultsFor(item, answers) : null,
+        correct: item.showResults ? item.correct : null,
+      };
+  }
+}
+
+/** Short label for a sheet in lists. */
+export function itemLabel(item: Item): string {
+  switch (item.kind) {
+    case 'image': {
+      if (item.caption) return item.caption;
+      if (item.source === 'screen') return 'Live screen';
+      const time = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return `${item.source === 'snap' ? 'Screen snapshot' : 'Picture'}, ${time}`;
+    }
+    case 'text':
+      return item.text.trim().split('\n')[0] || '';
+    case 'question':
+      return item.prompt.trim() || '';
+  }
+}
+
+/** A question can go live once it has a prompt (and two filled options for choice). */
+export function isShowable(item: Item): boolean {
+  if (item.kind === 'text') return item.text.trim().length > 0;
+  if (item.kind === 'question') {
+    if (!item.prompt.trim()) return false;
+    return item.qtype === 'open' || item.options.filter((o) => o.trim()).length >= 2;
+  }
+  return true;
+}
+
+const cleanName = (s: unknown) =>
+  typeof s === 'string' ? s.replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+
+export class HostRoom extends Store<HostState> {
+  private peer: Peer | null = null;
+  private links = new Map<string, Link>();
+  private destroyed = false;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private broadcastTimer: ReturnType<typeof setTimeout> | undefined;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private lastErrorHint = '';
+
+  constructor(config: RoomConfig) {
+    super({
+      loaded: false,
+      status: 'starting',
+      error: null,
+      config,
+      items: [],
+      liveId: null,
+      participants: [],
+      answers: {},
+    });
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+
+  async start(): Promise<void> {
+    try {
+      const saved = await idbGet<Persisted>(dataKey(this.state.config.code));
+      if (saved && !this.destroyed) {
+        this.setState({
+          items: saved.items ?? [],
+          liveId: saved.liveId ?? null,
+          answers: saved.answers ?? {},
+          participants: (saved.participants ?? []).map((p) => ({ ...p, online: false })),
+        });
+      }
+    } catch (err) {
+      console.warn('[host] could not restore saved sheets', err);
+    }
+    if (this.destroyed) return;
+    this.setState({ loaded: true });
+    this.openPeer();
+    this.heartbeat = setInterval(() => this.reapSilentLinks(), 5000);
+  }
+
+  /** Tear down this tab's connection without ending the room (page unmount). */
+  destroy(): void {
+    this.destroyed = true;
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.broadcastTimer);
+    clearInterval(this.heartbeat);
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      void this.persistNow();
+    }
+    this.peer?.destroy();
+    this.peer = null;
+  }
+
+  /** Close the room for everyone and forget it on this device. */
+  async end(): Promise<void> {
+    for (const link of this.links.values()) this.send(link, { t: 'ended' });
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    removeKey(CONFIG_KEY);
+    await idbDel(dataKey(this.state.config.code)).catch(() => undefined);
+    // Give the "ended" messages a moment to leave before the connections drop.
+    await new Promise((r) => setTimeout(r, 400));
+    this.destroy();
+    this.setState({ status: 'ended' });
+  }
+
+  private openPeer(): void {
+    if (this.destroyed) return;
+    const peer = new Peer(hostPeerId(this.state.config.code), peerOptions());
+    this.peer = peer;
+
+    peer.on('open', () => {
+      if (this.peer !== peer) return;
+      this.retries = 0;
+      this.setState({ status: 'online', error: null });
+    });
+    peer.on('connection', (conn) => this.accept(conn));
+    peer.on('disconnected', () => this.recover(peer));
+    peer.on('error', (err) => {
+      if (this.peer !== peer) return;
+      const type = (err as { type?: string }).type ?? 'unknown';
+      if (type === 'peer-unavailable') return;
+      console.warn('[host] peer error:', type, err);
+      if (type === 'browser-incompatible') {
+        this.setState({
+          status: 'error',
+          error: 'This browser cannot host a room. Open it in a recent Chrome, Edge or Firefox.',
+        });
+        return;
+      }
+      this.lastErrorHint =
+        type === 'unavailable-id'
+          ? 'This room is already open in another tab or window. Close it there, then reload this page.'
+          : 'Cannot reach the connection server. Check your internet connection.';
+      this.recover(peer);
+    });
+  }
+
+  private recover(peer: Peer): void {
+    if (this.destroyed || this.peer !== peer) return;
+    clearTimeout(this.retryTimer);
+    const delay = Math.min(10000, 1500 * 2 ** Math.min(this.retries, 3));
+    this.retries += 1;
+    this.setState({ status: 'reconnecting', error: this.retries > 4 ? this.lastErrorHint : null });
+    this.retryTimer = setTimeout(() => {
+      if (this.destroyed || this.peer !== peer) return;
+      if (peer.destroyed) this.openPeer();
+      else if (peer.disconnected) peer.reconnect();
+    }, delay);
+  }
+
+  // -------------------------------------------------------------- connections
+
+  private accept(conn: DataConnection): void {
+    const link: Link = {
+      key: conn.connectionId,
+      conn,
+      clientId: null,
+      sentImages: new Set(),
+      assembler: new Assembler(16),
+      lastStage: null,
+      lastSeen: Date.now(),
+    };
+    this.links.set(link.key, link);
+    conn.on('data', (raw) => {
+      link.lastSeen = Date.now();
+      const msg = link.assembler.accept(raw);
+      if (msg) this.handle(link, msg as ClientMsg);
+    });
+    conn.on('close', () => this.drop(link));
+    conn.on('error', (err) => console.warn('[host] connection error', err));
+  }
+
+  private reapSilentLinks(): void {
+    const now = Date.now();
+    for (const link of this.links.values()) {
+      const limit = link.clientId ? 20000 : 15000;
+      if (now - link.lastSeen > limit) {
+        link.conn.close();
+        this.drop(link);
+      }
+    }
+  }
+
+  private drop(link: Link): void {
+    if (!this.links.has(link.key)) return;
+    this.links.delete(link.key);
+    const { clientId } = link;
+    if (!clientId) return;
+    const stillHere = [...this.links.values()].some((l) => l.clientId === clientId);
+    if (stillHere) return;
+    this.setState({
+      participants: this.state.participants.map((p) => (p.clientId === clientId ? { ...p, online: false } : p)),
+    });
+  }
+
+  private send(link: Link, msg: HostMsg): void {
+    if (!link.conn.open) return;
+    try {
+      sendMessage(link.conn, msg);
+    } catch (err) {
+      console.warn('[host] send failed', err);
+    }
+  }
+
+  private reject(link: Link, reason: RejectReason): void {
+    this.send(link, { t: 'reject', reason });
+    setTimeout(() => link.conn.close(), 500);
+  }
+
+  private handle(link: Link, msg: ClientMsg): void {
+    switch (msg?.t) {
+      case 'join':
+        this.onJoin(link, msg);
+        break;
+      case 'answer':
+        this.onAnswer(link, msg);
+        break;
+      case 'need':
+        this.onNeedImage(link, msg.imageId);
+        break;
+      case 'ping':
+        this.send(link, { t: 'pong' });
+        break;
+    }
+  }
+
+  private onJoin(link: Link, msg: Extract<ClientMsg, { t: 'join' }>): void {
+    if (msg.v !== PROTOCOL_VERSION) return this.reject(link, 'version');
+    const clientId = typeof msg.clientId === 'string' && /^[a-z0-9]{6,40}$/.test(msg.clientId) ? msg.clientId : null;
+    const name = cleanName(msg.name);
+    if (!clientId || !name) return this.reject(link, 'name');
+    if (msg.password !== this.state.config.password) return this.reject(link, 'password');
+
+    const online = this.state.participants.filter((p) => p.online && p.clientId !== clientId).length;
+    if (online >= MAX_PARTICIPANTS) return this.reject(link, 'full');
+
+    // Same person joining again (new tab, reload): the newest connection wins.
+    for (const other of this.links.values()) {
+      if (other !== link && other.clientId === clientId) {
+        this.send(other, { t: 'replaced' });
+        other.clientId = null;
+        setTimeout(() => other.conn.close(), 300);
+      }
+    }
+
+    link.clientId = clientId;
+    const existing = this.state.participants.find((p) => p.clientId === clientId);
+    const participant: Participant = {
+      clientId,
+      name,
+      online: true,
+      joinedAt: existing?.joinedAt ?? Date.now(),
+    };
+    this.setState({
+      participants: existing
+        ? this.state.participants.map((p) => (p.clientId === clientId ? participant : p))
+        : [...this.state.participants, participant],
+    });
+    this.persistSoon();
+    this.send(link, { t: 'welcome', roomName: this.state.config.name, name });
+    this.pushStage(link);
+  }
+
+  private onAnswer(link: Link, msg: Extract<ClientMsg, { t: 'answer' }>): void {
+    const clientId = link.clientId;
+    if (!clientId) return;
+    const item = this.state.items.find((i) => i.id === msg.itemId);
+    if (!item || item.kind !== 'question' || item.locked || this.state.liveId !== item.id) return;
+
+    let value: AnswerValue;
+    if (item.qtype === 'choice') {
+      if (!Number.isInteger(msg.value) || (msg.value as number) < 0 || (msg.value as number) >= item.options.length) return;
+      value = msg.value as number;
+    } else {
+      if (typeof msg.value !== 'string') return;
+      value = msg.value.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 300);
+      if (!value) return;
+    }
+
+    this.setState({
+      answers: {
+        ...this.state.answers,
+        [item.id]: { ...this.state.answers[item.id], [clientId]: value },
+      },
+    });
+    this.persistSoon();
+    if (item.showResults) this.broadcastSoon();
+    else this.pushStage(link);
+  }
+
+  private onNeedImage(link: Link, imageId: unknown): void {
+    if (!link.clientId || typeof imageId !== 'string') return;
+    const item = this.state.items.find((i): i is ImageItem => i.kind === 'image' && i.imageId === imageId);
+    if (!item) return;
+    this.send(link, { t: 'image', imageId: item.imageId, dataUrl: item.dataUrl });
+    link.sentImages.add(item.imageId);
+  }
+
+  // -------------------------------------------------------------------- stage
+
+  private liveItem(): Item | null {
+    return this.state.items.find((i) => i.id === this.state.liveId) ?? null;
+  }
+
+  private stageFor(clientId: string): StageView {
+    return buildStage(this.liveItem(), this.state.answers, clientId);
+  }
+
+  private pushStage(link: Link): void {
+    if (!link.clientId || !link.conn.open) return;
+    const item = this.liveItem();
+    if (item?.kind === 'image' && !link.sentImages.has(item.imageId)) {
+      this.send(link, { t: 'image', imageId: item.imageId, dataUrl: item.dataUrl });
+      link.sentImages.add(item.imageId);
+    }
+    const stage = this.stageFor(link.clientId);
+    const json = JSON.stringify(stage);
+    if (json === link.lastStage) return;
+    link.lastStage = json;
+    this.send(link, { t: 'stage', stage });
+  }
+
+  private broadcast(): void {
+    clearTimeout(this.broadcastTimer);
+    this.broadcastTimer = undefined;
+    for (const link of this.links.values()) this.pushStage(link);
+  }
+
+  private broadcastSoon(): void {
+    if (this.broadcastTimer) return;
+    this.broadcastTimer = setTimeout(() => this.broadcast(), 150);
+  }
+
+  // ------------------------------------------------------------ content API
+
+  addItem(item: Item, show: boolean): void {
+    this.setState({ items: [...this.state.items, item] });
+    if (show) this.setLive(item.id);
+    else this.persistSoon();
+  }
+
+  addImage(image: PreparedImage, source: ImageItem['source'], show: boolean): ImageItem {
+    const item: ImageItem = {
+      id: randomId(),
+      kind: 'image',
+      createdAt: Date.now(),
+      imageId: randomId(),
+      caption: '',
+      source,
+      ...image,
+    };
+    this.addItem(item, show);
+    return item;
+  }
+
+  /** Live screen updates overwrite one sheet instead of piling up new ones. */
+  updateScreenImage(image: PreparedImage, show: boolean): void {
+    const existing = this.state.items.find((i): i is ImageItem => i.kind === 'image' && i.source === 'screen');
+    if (!existing) {
+      this.addImage(image, 'screen', show);
+      return;
+    }
+    this.replaceItem({ ...existing, ...image, imageId: randomId() });
+    if (show && this.state.liveId !== existing.id) this.setLive(existing.id);
+  }
+
+  replaceItem(next: Item): void {
+    const prev = this.state.items.find((i) => i.id === next.id);
+    if (!prev) return;
+    let answers = this.state.answers;
+    if (prev.kind === 'question' && next.kind === 'question' && answers[next.id]) {
+      const typeChanged = prev.qtype !== next.qtype;
+      const kept: Record<string, AnswerValue> = {};
+      for (const [cid, v] of Object.entries(answers[next.id])) {
+        if (!typeChanged && (typeof v === 'string' || v < next.options.length)) kept[cid] = v;
+      }
+      answers = { ...answers, [next.id]: kept };
+    }
+    this.setState({ items: this.state.items.map((i) => (i.id === next.id ? next : i)), answers });
+    this.persistSoon();
+    if (this.state.liveId === next.id) this.broadcastSoon();
+  }
+
+  duplicateItem(id: string): Item | null {
+    const item = this.state.items.find((i) => i.id === id);
+    if (!item) return null;
+    const copy: Item = {
+      ...item,
+      id: randomId(),
+      createdAt: Date.now(),
+      ...(item.kind === 'image' ? { source: item.source === 'screen' ? 'snap' : item.source } : {}),
+      ...(item.kind === 'question' ? { locked: false, showResults: false } : {}),
+    } as Item;
+    const index = this.state.items.findIndex((i) => i.id === id);
+    const items = [...this.state.items];
+    items.splice(index + 1, 0, copy);
+    this.setState({ items });
+    this.persistSoon();
+    return copy;
+  }
+
+  removeItem(id: string): void {
+    const answers = { ...this.state.answers };
+    delete answers[id];
+    const wasLive = this.state.liveId === id;
+    this.setState({
+      items: this.state.items.filter((i) => i.id !== id),
+      liveId: wasLive ? null : this.state.liveId,
+      answers,
+    });
+    this.persistSoon();
+    if (wasLive) this.broadcast();
+  }
+
+  moveItem(id: string, delta: -1 | 1): void {
+    const items = [...this.state.items];
+    const from = items.findIndex((i) => i.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= items.length) return;
+    [items[from], items[to]] = [items[to], items[from]];
+    this.setState({ items });
+    this.persistSoon();
+  }
+
+  setLive(id: string | null): void {
+    this.setState({ liveId: id });
+    this.persistSoon();
+    this.broadcast();
+  }
+
+  clearAnswers(id: string): void {
+    const answers = { ...this.state.answers };
+    delete answers[id];
+    this.setState({ answers });
+    this.persistSoon();
+    if (this.state.liveId === id) this.broadcast();
+  }
+
+  forgetOffline(): void {
+    this.setState({ participants: this.state.participants.filter((p) => p.online) });
+    this.persistSoon();
+  }
+
+  // -------------------------------------------------------------- persistence
+
+  private persistSoon(): void {
+    if (this.destroyed) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => void this.persistNow(), 600);
+  }
+
+  private async persistNow(): Promise<void> {
+    this.saveTimer = undefined;
+    const { items, liveId, answers, participants, config } = this.state;
+    const data: Persisted = { items, liveId, answers, participants };
+    try {
+      await idbSet(dataKey(config.code), data);
+    } catch (err) {
+      console.warn('[host] could not save sheets', err);
+    }
+  }
+}

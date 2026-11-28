@@ -1,0 +1,270 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { APP_NAME } from '../lib/config';
+import { formatCode, isValidCode } from '../lib/ids';
+import type { RejectReason } from '../lib/protocol';
+import { useStore } from '../lib/store';
+import { navigate } from '../router';
+import { Wordmark } from '../ui';
+import { ClientRoom, lastUsedName, loadSavedJoin, type SavedJoin } from './ClientRoom';
+import { Stage } from './Stage';
+
+/** Reads a password passed as #k=... once, then removes it from the address bar. */
+function takeHashPassword(): string {
+  const m = window.location.hash.match(/(?:^#|&)k=([^&]*)/);
+  if (!m) return '';
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return '';
+  }
+}
+
+const rejectMessages: Record<RejectReason, string> = {
+  password: 'That password does not match this room. Check it with the host and try again.',
+  name: 'Enter your name to join.',
+  full: 'This room is full. Ask the host to make space, then try again.',
+  version: 'The host is using a newer version. Reload this page and join again.',
+};
+
+export function JoinPage({ code }: { code: string }) {
+  const initial = useMemo(() => {
+    const hashPassword = takeHashPassword();
+    const saved = loadSavedJoin(code);
+    const name = saved?.name ?? lastUsedName();
+    const password = hashPassword || saved?.password || '';
+    // Rejoin straight away when this device has joined this room before.
+    const auto: SavedJoin | null = saved ? { name: saved.name, password } : null;
+    return { name, password, auto };
+  }, [code]);
+
+  const [creds, setCreds] = useState<SavedJoin | null>(initial.auto);
+  const [formError, setFormError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    document.title = `Join ${formatCode(code)} | ${APP_NAME}`;
+  }, [code]);
+
+  if (!isValidCode(code)) {
+    return (
+      <div className="center-page">
+        <Wordmark />
+        <div className="form-card notice">
+          <h1>This link is not a room</h1>
+          <p>Room links end in a 6-character code, like /r/K7MQ2P. Ask the host to send the link again.</p>
+          <button className="btn" onClick={() => navigate('/')}>
+            Enter a code instead
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!creds) {
+    return (
+      <JoinForm
+        code={code}
+        initialName={initial.name}
+        initialPassword={initial.password}
+        error={formError}
+        onSubmit={(c) => {
+          setFormError('');
+          setCreds(c);
+          setAttempt((a) => a + 1);
+        }}
+      />
+    );
+  }
+
+  return (
+    <LiveRoom
+      key={attempt}
+      code={code}
+      creds={creds}
+      onRetry={() => setAttempt((a) => a + 1)}
+      onRejected={(reason) => {
+        setFormError(rejectMessages[reason]);
+        setCreds(null);
+      }}
+    />
+  );
+}
+
+function JoinForm({
+  code,
+  initialName,
+  initialPassword,
+  error,
+  onSubmit,
+}: {
+  code: string;
+  initialName: string;
+  initialPassword: string;
+  error: string;
+  onSubmit: (c: SavedJoin) => void;
+}) {
+  const [name, setName] = useState(initialName);
+  const [password, setPassword] = useState(initialPassword);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onSubmit({ name: name.trim(), password: password.trim() });
+  };
+
+  return (
+    <div className="center-page">
+      <Wordmark />
+      <form className="form-card" onSubmit={submit}>
+        <div>
+          <p className="field-label">Joining room</p>
+          <p className="code-big">{formatCode(code)}</p>
+        </div>
+        <label className="field">
+          <span className="field-label">Your name</span>
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            autoComplete="name"
+            autoFocus={!initialName}
+            required
+          />
+          <span className="field-hint">The host sees this name next to your answers.</span>
+        </label>
+        <label className="field">
+          <span className="field-label">Room password</span>
+          <input
+            className="input code"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="off"
+            autoFocus={!!initialName && !initialPassword}
+            inputMode="text"
+            spellCheck={false}
+          />
+        </label>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={!name.trim()}>
+          Join room
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function LiveRoom({
+  code,
+  creds,
+  onRetry,
+  onRejected,
+}: {
+  code: string;
+  creds: SavedJoin;
+  onRetry: () => void;
+  onRejected: (r: RejectReason) => void;
+}) {
+  const room = useMemo(() => new ClientRoom(code, creds), [code, creds]);
+  const state = useStore(room);
+
+  useEffect(() => {
+    room.start();
+    return () => room.stop();
+  }, [room]);
+
+  useEffect(() => {
+    if (state.status !== 'rejected' || !state.reason) return;
+    if (state.reason === 'password' || state.reason === 'name') onRejected(state.reason);
+  }, [state.status, state.reason, onRejected]);
+
+  useEffect(() => {
+    if (state.roomName) document.title = `${state.roomName} | ${APP_NAME}`;
+  }, [state.roomName]);
+
+  const notice = (title: string, body: string, action?: { label: string; run: () => void }, busy = false) => (
+    <div className="center-page">
+      <Wordmark />
+      <div className="form-card notice" role="status">
+        {busy && <div className="spinner" aria-hidden="true" />}
+        <h1>{title}</h1>
+        <p>{body}</p>
+        {action && (
+          <button className="btn btn-primary" onClick={action.run}>
+            {action.label}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  switch (state.status) {
+    case 'connecting':
+      return notice(`Connecting to ${formatCode(code)}`, 'This usually takes a second or two.', undefined, true);
+    case 'waiting-host':
+      return notice(
+        'This room is not open right now',
+        'It opens as soon as the host starts it. Keep this page open; it keeps trying on its own.',
+        undefined,
+        true,
+      );
+    case 'rejected':
+      if (state.reason === 'full' || state.reason === 'version') {
+        return notice('Could not join', rejectMessages[state.reason], { label: 'Try again', run: onRetry });
+      }
+      return null;
+    case 'replaced':
+      return notice('This room is open in another tab', 'You joined from somewhere else on this device.', {
+        label: 'Use this tab instead',
+        run: onRetry,
+      });
+    case 'ended':
+      return notice('The host ended this room', 'Thanks for joining. You can close this page.', {
+        label: `Go to ${APP_NAME}`,
+        run: () => navigate('/'),
+      });
+    case 'error':
+      return notice(
+        'This browser cannot join rooms',
+        'Open the link in a recent Chrome, Safari, Edge or Firefox.',
+      );
+  }
+
+  const live = state.status === 'joined';
+  return (
+    <div className="live">
+      <header className="live-bar">
+        <h1>{state.roomName || formatCode(code)}</h1>
+        {live ? <span className="pill pill-ok">Connected</span> : <span className="pill pill-warn">Reconnecting</span>}
+        <span className="who">{state.name}</span>
+        <button
+          className="btn btn-quiet btn-sm"
+          onClick={() => {
+            room.leave();
+            navigate('/');
+          }}
+        >
+          Leave
+        </button>
+      </header>
+      <main className="live-stage">
+        <div className="glass">
+          <Stage
+            view={state.stage}
+            imageUrl={state.imageUrl}
+            enterKey={state.stageVersion}
+            mode="participant"
+            onAnswer={(value) =>
+              state.stage.kind === 'question' ? room.answer(state.stage.itemId, value) : false
+            }
+          />
+        </div>
+      </main>
+    </div>
+  );
+}
