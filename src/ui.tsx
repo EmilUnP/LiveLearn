@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { APP_NAME } from './lib/config';
 import { navigate } from './router';
 
@@ -130,19 +130,38 @@ export function Modal({
   );
 }
 
-/** One short message at a time, bottom centre. */
-export function useToast(): [ReactNode, (msg: string) => void] {
-  const [msg, setMsg] = useState<string | null>(null);
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
+/** One short message at a time, bottom centre, optionally with one action (e.g. Undo). */
+export function useToast(): [ReactNode, (msg: string, action?: ToastAction) => void] {
+  const [toast, setToast] = useState<{ msg: string; action?: ToastAction } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const show = (m: string) => {
-    setMsg(m);
+  const show = useCallback((msg: string, action?: ToastAction) => {
+    setToast({ msg, action });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMsg(null), 2200);
-  };
+    // Leave time to reach the button when there is something to undo.
+    timer.current = setTimeout(() => setToast(null), action ? 6000 : 2200);
+  }, []);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const node = msg ? (
+  const node = toast ? (
     <div className="toast" role="status">
-      {msg}
+      {toast.msg}
+      {toast.action && (
+        <button
+          type="button"
+          className="toast-action"
+          onClick={() => {
+            clearTimeout(timer.current);
+            setToast(null);
+            toast.action?.run();
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
     </div>
   ) : null;
   return [node, show];

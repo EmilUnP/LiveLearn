@@ -1775,3 +1775,58 @@ kbd {
   gap: 6px;
   margin-left: 4px;
 }
+
+/* Delete on each sheet: shown on hover/focus, always on touch screens */
+.sheet-row {
+  position: relative;
+}
+.sheet-row .sheet {
+  padding-right: 40px;
+}
+.sheet-delete {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+  opacity: 0;
+}
+.sheet-row:hover .sheet-delete,
+.sheet-row:focus-within .sheet-delete {
+  opacity: 1;
+}
+.sheet-delete:hover,
+.sheet-delete:focus-visible {
+  background: var(--red-wash);
+  color: var(--red-ink);
+}
+@media (hover: none) {
+  .sheet-delete {
+    opacity: 1;
+  }
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.toast-action {
+  border: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.16);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-action:hover {
+  background: rgb(255 255 255 / 0.28);
+}

@@ -19,11 +19,13 @@ export function SheetEditor({
   state,
   item,
   onSelect,
+  onDelete,
 }: {
   room: HostRoom;
   state: HostState;
   item: Item;
   onSelect: (id: string | null) => void;
+  onDelete: (id: string) => void;
 }) {
   const live = state.liveId === item.id;
   const liveItem = state.items.find((i) => i.id === state.liveId);
@@ -109,11 +111,7 @@ export function SheetEditor({
           </button>
           <button
             className="btn btn-quiet btn-sm btn-danger"
-            onClick={() => {
-              const next = state.items[index + 1] ?? state.items[index - 1] ?? null;
-              room.removeItem(item.id);
-              onSelect(next?.id ?? null);
-            }}
+            onClick={() => onDelete(item.id)}
           >
             <Icon name="trash" size={16} />
             Delete

@@ -73,6 +73,14 @@ interface Persisted {
   participants: Participant[];
 }
 
+export interface RemovedSheet {
+  item: Item;
+  index: number;
+  answers: Record<string, AnswerValue> | undefined;
+  signals: Record<string, Signal> | undefined;
+  wasLive: boolean;
+}
+
 const CONFIG_KEY = 'livelearn.host.v1';
 const dataKey = (code: string) => `room:${code}`;
 
@@ -143,7 +151,12 @@ export function itemLabel(item: Item): string {
     case 'image': {
       if (item.caption) return item.caption;
       if (item.source === 'screen') return 'Live screen';
-      const time = new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      // Seconds included: snapshots taken in the same minute need to be told apart.
+      const time = new Date(item.createdAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
       return `${item.source === 'snap' ? 'Screen snapshot' : 'Picture'}, ${time}`;
     }
     case 'text':
@@ -552,20 +565,46 @@ export class HostRoom extends Store<HostState> {
     return copy;
   }
 
-  removeItem(id: string): void {
+  /** Deletes a sheet and returns everything needed to undo it. */
+  removeItem(id: string): RemovedSheet | null {
+    const index = this.state.items.findIndex((i) => i.id === id);
+    if (index < 0) return null;
+    const removed: RemovedSheet = {
+      item: this.state.items[index],
+      index,
+      answers: this.state.answers[id],
+      signals: this.state.signals[id],
+      wasLive: this.state.liveId === id,
+    };
     const answers = { ...this.state.answers };
     delete answers[id];
     const signals = { ...this.state.signals };
     delete signals[id];
-    const wasLive = this.state.liveId === id;
     this.setState({
       items: this.state.items.filter((i) => i.id !== id),
-      liveId: wasLive ? null : this.state.liveId,
+      liveId: removed.wasLive ? null : this.state.liveId,
       answers,
       signals,
     });
     this.persistSoon();
-    if (wasLive) this.broadcast();
+    if (removed.wasLive) this.broadcast();
+    return removed;
+  }
+
+  /** Puts a deleted sheet back where it was, with its answers and marks. */
+  restoreItem(removed: RemovedSheet): void {
+    const { item } = removed;
+    if (this.state.items.some((i) => i.id === item.id)) return;
+    const items = [...this.state.items];
+    items.splice(Math.min(removed.index, items.length), 0, item);
+    this.setState({
+      items,
+      answers: removed.answers ? { ...this.state.answers, [item.id]: removed.answers } : this.state.answers,
+      signals: removed.signals ? { ...this.state.signals, [item.id]: removed.signals } : this.state.signals,
+    });
+    // Only take the screen back if nothing else was shown in the meantime.
+    if (removed.wasLive && this.state.liveId === null) this.setLive(item.id);
+    else this.persistSoon();
   }
 
   moveItem(id: string, delta: -1 | 1): void {

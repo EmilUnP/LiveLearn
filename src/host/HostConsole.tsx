@@ -133,6 +133,25 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
     };
   }, [addFiles]);
 
+  // Delete right away, with Undo instead of an "are you sure?" dialog.
+  const deleteSheet = useCallback(
+    (id: string) => {
+      const items = room.getState().items;
+      const index = items.findIndex((i) => i.id === id);
+      const removed = room.removeItem(id);
+      if (!removed) return;
+      if (id === selectedId) setSelectedId((items[index + 1] ?? items[index - 1])?.id ?? null);
+      notify(removed.wasLive ? 'Deleted. The screen is now clear for everyone.' : 'Sheet deleted', {
+        label: 'Undo',
+        run: () => {
+          room.restoreItem(removed);
+          setSelectedId(removed.item.id);
+        },
+      });
+    },
+    [room, selectedId, notify],
+  );
+
   const addQuestion = () => {
     const item: Item = {
       id: randomId(),
@@ -237,7 +256,7 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
               Show new pictures right away
             </label>
           </div>
-          <Library state={state} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
+          <Library state={state} selectedId={selected?.id ?? null} onSelect={setSelectedId} onDelete={deleteSheet} />
           <p className="drop-hint">
             Drop pictures anywhere, or paste a screenshot with <kbd>Ctrl</kbd> + <kbd>V</kbd>.
           </p>
@@ -246,7 +265,7 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
         <main className="console-col console-center">
           <ScreenBar share={share} onSnap={setSelectedId} />
           {selected ? (
-            <SheetEditor room={room} state={state} item={selected} onSelect={setSelectedId} />
+            <SheetEditor room={room} state={state} item={selected} onSelect={setSelectedId} onDelete={deleteSheet} />
           ) : (
             <EmptyConsole
               loaded={state.loaded}

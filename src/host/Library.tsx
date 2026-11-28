@@ -9,10 +9,12 @@ export function Library({
   state,
   selectedId,
   onSelect,
+  onDelete,
 }: {
   state: HostState;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const count = state.items.length;
@@ -39,15 +41,23 @@ export function Library({
       {state.items.map((item) => {
         const live = item.id === state.liveId;
         const label = itemLabel(item);
+        const shownLabel = label || (item.kind === 'question' ? 'Untitled question' : 'Empty note');
         const answers = item.kind === 'question' ? Object.keys(state.answers[item.id] ?? {}).length : 0;
         const { lost } = signalCounts(state.signals, item.id);
         return (
-          <div role="listitem" key={item.id}>
+          <div role="listitem" key={item.id} className="sheet-row">
             <button
               type="button"
               className={`sheet${live ? ' is-live' : ''}`}
               aria-current={item.id === selectedId}
+              aria-keyshortcuts="Delete"
               onClick={() => onSelect(item.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Delete') {
+                  e.preventDefault();
+                  onDelete(item.id);
+                }
+              }}
             >
               <span className="sheet-thumb" aria-hidden="true">
                 {item.kind === 'image' ? (
@@ -57,9 +67,7 @@ export function Library({
                 )}
               </span>
               <span className="sheet-body">
-                <span className={`sheet-title${label ? '' : ' is-placeholder'}`}>
-                  {label || (item.kind === 'question' ? 'Untitled question' : 'Empty note')}
-                </span>
+                <span className={`sheet-title${label ? '' : ' is-placeholder'}`}>{shownLabel}</span>
                 <span className="sheet-meta">
                   {live && <span className="live-word">Live</span>}
                   {item.kind === 'image' ? (
@@ -75,6 +83,15 @@ export function Library({
                   {lost > 0 && <span className="lost-word">{lost} lost</span>}
                 </span>
               </span>
+            </button>
+            <button
+              type="button"
+              className="sheet-delete"
+              onClick={() => onDelete(item.id)}
+              aria-label={`Delete ${shownLabel}`}
+              title={live ? 'Delete (also clears the screen for everyone)' : 'Delete'}
+            >
+              <Icon name="trash" size={16} />
             </button>
           </div>
         );
