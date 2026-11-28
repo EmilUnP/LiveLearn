@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import type { AnswerValue, StageView } from '../lib/protocol';
+import { Icon } from '../ui';
 
 /** participant: live and interactive. history: a sheet seen earlier, read-only. preview: the host's view. */
 type Mode = 'participant' | 'history' | 'preview';
@@ -90,6 +91,12 @@ function ImageStage({
           aria-label={zoomed ? 'Fit the picture to the screen' : 'Show the picture at full size'}
         >
           <img src={url} alt={view.caption || 'Picture shared by the host'} />
+          {!zoomed && (
+            <span className="zoom-chip" aria-hidden="true">
+              <Icon name="zoomIn" size={15} />
+              Zoom
+            </span>
+          )}
         </button>
       ) : (
         <div className="stage-image-frame" style={{ cursor: 'default' }}>
@@ -195,6 +202,13 @@ function QuestionStage({
             maxLength={300}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            enterKeyHint="send"
+            onKeyDown={(e) => {
+              // Enter sends (the phone keyboard shows "Send"); Shift+Enter adds a line.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }}
             disabled={!interactive}
             placeholder={mode === 'preview' ? 'People type their answer here' : 'Your answer'}
           />

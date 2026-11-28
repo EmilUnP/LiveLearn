@@ -37,7 +37,25 @@
   --t-2xl: 2rem; /* 32 */
   --t-3xl: 2.75rem; /* 44 */
 
+  /* Side gutter shared by every bar and page, so edges line up at every size. */
+  --gutter: 12px;
+
   color-scheme: light;
+}
+@media (min-width: 480px) {
+  :root {
+    --gutter: 16px;
+  }
+}
+@media (min-width: 1600px) {
+  :root {
+    --gutter: 24px;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    --gutter: 32px;
+  }
 }
 
 *,
@@ -50,6 +68,11 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -84,6 +107,16 @@ textarea,
 select {
   font: inherit;
   color: inherit;
+}
+
+/* No double-tap zoom delay on phones. */
+button,
+a,
+input,
+label,
+select,
+textarea {
+  touch-action: manipulation;
 }
 
 img {
@@ -348,13 +381,14 @@ img {
 /* --------------------------------------------------------------------- home */
 
 .home {
+  --home-w: clamp(1080px, 64vw, 1480px);
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 24px 16px 40px;
+  padding: 24px var(--gutter) 40px;
 }
 .home-top {
-  max-width: 1080px;
+  max-width: var(--home-w);
   width: 100%;
   margin: 0 auto;
   display: flex;
@@ -362,17 +396,17 @@ img {
   align-items: center;
 }
 .home-main {
-  max-width: 1080px;
+  max-width: var(--home-w);
   width: 100%;
   margin: auto;
   padding: 48px 0;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 56px;
+  gap: clamp(40px, 4vw, 96px);
   align-items: center;
 }
 .home-title {
-  font-size: clamp(2.25rem, 5vw, 3.5rem);
+  font-size: clamp(2.25rem, 1.2rem + 3.2vw, 4.75rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.04;
@@ -380,7 +414,7 @@ img {
 }
 .home-lede {
   margin-top: 18px;
-  font-size: var(--t-lg);
+  font-size: clamp(var(--t-lg), 0.85rem + 0.45vw, 1.6rem);
   color: var(--ink-2);
   max-width: 34em;
 }
@@ -410,10 +444,12 @@ img {
   font-weight: 600;
 }
 
-/* The hero picture: one sheet on the glass, mirrored on everyone's phone. */
+/* The hero picture: one sheet on the glass, mirrored on everyone's phone.
+   Sized in cqi (1cqi = 5px at its 500px design width) so it scales as one piece. */
 .mirror {
   position: relative;
   aspect-ratio: 5 / 4;
+  container-type: inline-size;
 }
 .mirror-glass {
   position: absolute;
@@ -434,12 +470,12 @@ img {
 }
 .mirror-sheet {
   display: grid;
-  gap: 10px;
+  gap: 2cqi;
 }
 .mirror-q {
-  height: 14px;
+  height: 2.8cqi;
   width: 78%;
-  border-radius: 4px;
+  border-radius: 0.8cqi;
   background: var(--ink);
 }
 .mirror-q.short {
@@ -447,18 +483,18 @@ img {
 }
 .mirror-opt {
   display: flex;
-  gap: 10px;
+  gap: 2cqi;
   align-items: center;
 }
 .mirror-opt span:first-child {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 4.4cqi;
+  height: 4.4cqi;
+  border-radius: 1.2cqi;
   border: 2px solid var(--blue);
 }
 .mirror-opt span:last-child {
-  height: 10px;
-  border-radius: 4px;
+  height: 2cqi;
+  border-radius: 0.8cqi;
   background: var(--line);
   flex: 1;
   max-width: 60%;
@@ -468,35 +504,35 @@ img {
   right: 0;
   bottom: 0;
   display: flex;
-  gap: 10px;
+  gap: 2cqi;
 }
 .mirror-phone {
-  width: 62px;
-  height: 116px;
-  border-radius: 12px;
+  width: 12.4cqi;
+  height: 23.2cqi;
+  border-radius: 2.4cqi;
   background: var(--ink);
-  padding: 6px;
+  padding: 1.2cqi;
   box-shadow: 0 10px 24px -10px rgb(23 32 51 / 0.5);
 }
 .mirror-phone:nth-child(2) {
-  transform: translateY(-18px);
+  transform: translateY(-3.6cqi);
 }
 .mirror-phone:nth-child(3) {
-  transform: translateY(-36px);
+  transform: translateY(-7.2cqi);
 }
 .mirror-phone-screen {
   height: 100%;
-  border-radius: 7px;
+  border-radius: 1.4cqi;
   background: var(--glass);
-  padding: 8px 6px;
+  padding: 1.6cqi 1.2cqi;
   display: grid;
   align-content: start;
-  gap: 5px;
+  gap: 1cqi;
 }
 .mirror-phone-screen i {
   display: block;
-  height: 4px;
-  border-radius: 2px;
+  height: 0.8cqi;
+  border-radius: 0.4cqi;
   background: var(--ink);
 }
 .mirror-phone-screen i:nth-child(2) {
@@ -504,8 +540,8 @@ img {
 }
 .mirror-phone-screen b {
   display: block;
-  height: 9px;
-  border-radius: 3px;
+  height: 1.8cqi;
+  border-radius: 0.6cqi;
   border: 1.5px solid var(--blue);
 }
 .mirror-phone-screen b.on {
@@ -518,7 +554,7 @@ img {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 24px 16px;
+  padding: 24px var(--gutter);
 }
 .center-page > .wordmark {
   align-self: flex-start;
@@ -578,6 +614,7 @@ img {
 
 .console {
   height: 100%;
+  height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
@@ -585,7 +622,7 @@ img {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 10px 16px;
+  padding: 10px var(--gutter);
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
@@ -596,6 +633,7 @@ img {
   min-width: 0;
 }
 .console-room h1 {
+  min-width: 0;
   font-size: var(--t-lg);
   white-space: nowrap;
   overflow: hidden;
@@ -612,7 +650,8 @@ img {
 }
 .console-body {
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr) 280px;
+  /* The side panels grow a little on big screens instead of leaving the middle to stretch. */
+  grid-template-columns: clamp(272px, 18vw, 360px) minmax(0, 1fr) clamp(264px, 17vw, 340px);
   min-height: 0;
 }
 .console-col {
@@ -633,9 +672,15 @@ img {
   align-content: start;
   gap: 22px;
 }
+/* Screen bar, sheet header, preview and editor share one centred column, capped on wide screens.
+   Rows are max-content so a long editor makes the column scroll instead of squashing the
+   preview down to its min-height. */
 .console-center {
-  padding: 18px 22px 40px;
+  padding: 18px clamp(16px, 1.6vw, 32px) 40px;
   display: grid;
+  grid-template-columns: minmax(0, 1400px);
+  grid-auto-rows: max-content;
+  justify-content: center;
   align-content: start;
   gap: 16px;
 }
@@ -660,6 +705,12 @@ img {
 }
 .add-row .btn {
   justify-content: flex-start;
+  font-size: var(--t-sm);
+}
+.autoshow {
+  padding: 10px 14px 0;
+}
+.autoshow .check {
   font-size: var(--t-sm);
 }
 .library {
@@ -769,8 +820,14 @@ kbd {
   color: var(--ink-2);
 }
 
-/* Stage header + glass */
+/* Stage header + glass. The header stays in reach (Show / Clear) while the editor scrolls. */
 .stage-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin-block: -8px;
+  padding-block: 8px;
+  background: var(--room);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -800,8 +857,7 @@ kbd {
 .glass.is-live {
   border-color: var(--red);
   box-shadow: 0 0 0 3px var(--red), 0 22px 44px -28px rgb(23 32 51 / 0.45);
-}
-.glass-frame {
+}.glass-frame {
   width: 100%;
   aspect-ratio: 16 / 10;
   max-height: 56vh;
@@ -1069,16 +1125,20 @@ kbd {
 }
 
 /* Modal (QR, confirm) */
+/* Centred when it fits; scrolls from the top when it doesn't (phones in landscape). */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
   background: rgb(23 32 51 / 0.55);
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
 }
 .modal {
+  margin: auto;
   width: 100%;
   max-width: 440px;
   background: var(--glass);
@@ -1095,6 +1155,7 @@ kbd {
 }
 .modal-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -1104,7 +1165,7 @@ kbd {
   justify-items: center;
 }
 .qr-modal img {
-  width: min(380px, 80vw);
+  width: min(380px, 80vw, 52vh);
   image-rendering: pixelated;
 }
 .qr-modal .code {
@@ -1120,8 +1181,10 @@ kbd {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gutter));
   z-index: 60;
   padding: 10px 16px;
   border-radius: var(--r-control);
@@ -1135,16 +1198,19 @@ kbd {
 /* ------------------------------------------------------ participant + stage */
 
 .live {
+  /* dvh: the real visible height on phones, so the dock never hides behind the browser bar. */
   height: 100%;
+  height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   background: var(--room);
 }
 .live-bar {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 10px var(--gutter);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -1163,7 +1229,7 @@ kbd {
   white-space: nowrap;
 }
 .live-stage {
-  padding: 12px;
+  padding: 12px var(--gutter);
   min-height: 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
@@ -1267,7 +1333,7 @@ kbd {
 }
 .stage-caption {
   padding: 10px 18px 14px;
-  font-size: var(--t-lg);
+  font-size: clamp(var(--t-lg), 0.5cqi + 0.9rem, 1.75rem);
   font-weight: 600;
   border-top: 1px solid var(--line-2);
 }
@@ -1280,10 +1346,15 @@ kbd {
   font-weight: 600;
 }
 
+/* Text and questions sit in the middle of the glass and scale with it (cqi = 1% of the
+   glass width), so a phone, a laptop, a wall screen and the host's preview all show the
+   same proportions. margin-block: auto centres them but still scrolls from the top when
+   they are taller than the glass. */
 .stage-text {
-  align-self: center;
+  margin-block: auto;
+  justify-self: center;
   padding: clamp(20px, 5cqi, 56px);
-  font-size: clamp(1.25rem, 4.2cqi, 2.6rem);
+  font-size: clamp(1.25rem, 4.2cqi, 3.25rem);
   font-weight: 600;
   line-height: 1.3;
   white-space: pre-wrap;
@@ -1292,42 +1363,51 @@ kbd {
 }
 
 .stage-question {
-  align-self: start;
+  /* 1em is the question's base size: 16px on phones, up to 26px on very wide screens.
+     Everything inside is in em so it grows as one piece. */
+  font-size: clamp(1rem, 0.56cqi + 0.76rem, 1.625rem);
+  margin-block: auto;
   width: 100%;
-  max-width: 760px;
+  max-width: 47.5em;
   justify-self: center;
   padding: clamp(18px, 4cqi, 40px);
   display: grid;
-  gap: 18px;
+  gap: 1.125em;
 }
 .stage-question h2 {
-  font-size: clamp(1.3rem, 3.8cqi, 2.1rem);
+  font-size: clamp(1.3em, 3.8cqi, 2.1em);
   line-height: 1.25;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .stage-question .hint {
   color: var(--ink-2);
-  font-size: var(--t-md);
+  font-size: 0.9375em;
+}
+.stage-question .section-title,
+.stage-question .status-line,
+.stage-question .muted {
+  font-size: 0.875em;
 }
 .choices {
   display: grid;
-  gap: 10px;
+  gap: 0.625em;
 }
+/* Sizes below are in the choice's own em (19px on phones). */
 .choice {
   position: relative;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-columns: 2.1em minmax(0, 1fr) auto;
+  gap: 0.63em;
   align-items: center;
   width: 100%;
-  min-height: 58px;
-  padding: 9px 14px 9px 9px;
+  min-height: 3.05em;
+  padding: 0.47em 0.74em 0.47em 0.47em;
   border: 2px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0.63em;
   background: var(--glass);
   text-align: left;
-  font-size: var(--t-lg);
+  font-size: 1.1875em;
   font-weight: 600;
   cursor: pointer;
   overflow: hidden;
@@ -1339,9 +1419,9 @@ kbd {
   cursor: default;
 }
 .choice-letter {
-  width: 40px;
-  height: 40px;
-  border-radius: 9px;
+  width: 2.1em;
+  height: 2.1em;
+  border-radius: 0.47em;
   display: grid;
   place-items: center;
   background: var(--blue-wash);
@@ -1355,7 +1435,7 @@ kbd {
 }
 .choice-side {
   position: relative;
-  font-size: var(--t-sm);
+  font-size: 0.74em;
   font-weight: 700;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
@@ -1390,11 +1470,11 @@ kbd {
 .choice-tag {
   display: inline-block;
   white-space: nowrap;
-  font-size: var(--t-xs);
+  font-size: 0.68em;
   font-weight: 700;
-  padding: 1px 8px;
+  padding: 1px 0.6em;
   border-radius: 999px;
-  margin-left: 8px;
+  margin-left: 0.6em;
   vertical-align: middle;
 }
 .choice-tag.correct {
@@ -1407,10 +1487,10 @@ kbd {
 }
 .open-answer {
   display: grid;
-  gap: 10px;
+  gap: 0.625em;
 }
 .open-answer .textarea {
-  font-size: var(--t-lg);
+  font-size: 1.1875em;
 }
 .open-answer-foot {
   display: flex;
@@ -1421,14 +1501,14 @@ kbd {
 .wall {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 0.5em;
   margin: 0;
   padding: 0;
 }
 .wall li {
   list-style: none;
-  padding: 8px 12px;
-  border-radius: 10px;
+  padding: 0.5em 0.75em;
+  border-radius: 0.625em;
   background: var(--panel);
   border: 1px solid var(--line-2);
   font-weight: 600;
@@ -1481,16 +1561,43 @@ kbd {
   }
   .console-bar {
     flex-wrap: wrap;
+    gap: 8px 12px;
   }
+  /* One column; the page itself scrolls, so the sheet header can stick to the top. */
   .console-body {
     grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
   }
   .console-left {
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
+  .add-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .add-row,
+  .autoshow,
+  .library {
+    padding-inline: var(--gutter);
+  }
+  /* Sheets become a sideways strip, so the editor stays near the top however many there are. */
+  .library[role='list'] {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(210px, 250px);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--gutter);
+    padding-bottom: 14px;
+  }
+  .library[role='list'] .sheet-row {
+    scroll-snap-align: start;
+  }
   .console-center {
-    padding: 16px;
+    padding: 16px var(--gutter) 32px;
+  }
+  .console-right {
+    padding: 16px var(--gutter) 24px;
   }
   .drop-hint {
     display: none;
@@ -1501,6 +1608,56 @@ kbd {
   .glass-frame {
     aspect-ratio: auto;
     min-height: 300px;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Room bar on a phone: logo mark and room name on one line, people and actions below. */
+  .console-bar {
+    gap: 8px 10px;
+    padding-block: 8px;
+  }
+  .console-bar .wordmark {
+    font-size: 0;
+    gap: 0;
+  }
+  .console-room {
+    flex: 1 1 calc(100% - 40px);
+  }
+  .console-bar .spacer {
+    display: none;
+  }
+  .console-count {
+    margin-right: auto;
+  }
+  .add-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stage-head .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .form-card {
+    padding: 24px 20px;
+  }
+  .modal {
+    padding: 20px;
+  }
+  .modal-actions .btn {
+    flex: 1 1 auto;
+  }
+  .editor {
+    padding: 14px;
+  }
+  .option-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .option-letter {
+    width: 28px;
+    height: 28px;
   }
 }
 
@@ -1522,11 +1679,26 @@ kbd {
 .dock {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'signals timeline actions';
   gap: 14px;
   align-items: center;
-  padding: 10px 12px 12px;
+  padding: 10px var(--gutter) calc(12px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--line);
   background: var(--panel);
+}
+.dock > .signals {
+  grid-area: signals;
+}
+.dock > .timeline,
+.dock > .timeline-empty {
+  grid-area: timeline;
+}
+.dock > .dock-actions {
+  grid-area: actions;
+}
+/* Keep toasts above the dock instead of on top of its buttons. */
+.live > .toast {
+  bottom: 96px;
 }
 .signals {
   display: flex;
@@ -1671,11 +1843,18 @@ kbd {
   top: 0;
   z-index: 5;
 }
+.notes-page {
+  --notes-w: 860px;
+}
+/* The bar's contents line up with the notes column below it. */
+.notes-page .live-bar {
+  padding-inline: max(var(--gutter), calc((100% - var(--notes-w)) / 2 + var(--gutter)));
+}
 .notes-main {
   width: 100%;
-  max-width: 860px;
+  max-width: var(--notes-w);
   margin: 0 auto;
-  padding: 32px 16px 60px;
+  padding: 32px var(--gutter) 60px;
   display: grid;
   gap: 28px;
 }
@@ -1754,20 +1933,95 @@ kbd {
 }
 
 @media (max-width: 720px) {
+  /* Sheet strip on top, the marks and notes buttons under it. */
   .dock {
     grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'timeline timeline'
+      'signals actions';
     gap: 8px 10px;
-  }
-  .dock .timeline,
-  .dock .timeline-empty {
-    grid-column: 1 / -1;
-    grid-row: 1;
   }
   .signals-note {
     display: none;
   }
   .live .live-bar .who {
     display: none;
+  }
+  .live .live-bar > .btn {
+    margin-left: auto;
+  }
+  .live > .toast {
+    bottom: 140px;
+  }
+}
+
+@media (max-width: 440px) {
+  /* Two equal halves so all four buttons fit on one row of a phone. */
+  .dock {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .signals,
+  .dock-actions {
+    gap: 6px;
+  }
+  .signal,
+  .dock-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .dock-actions .btn svg {
+    display: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .dock {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'timeline' 'signals' 'actions';
+  }
+}
+
+/* Phones on their side: thinner bars leave more room for the sheet. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .live-bar {
+    padding-block: 6px;
+  }
+  .live-stage {
+    padding-block: 8px;
+  }
+  .dock {
+    padding-block: 6px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .tl-item {
+    width: 60px;
+    height: 40px;
+  }
+  .live > .toast {
+    bottom: 76px;
+  }
+}
+
+/* Big screens: the bars grow with the room instead of staying laptop-sized. */
+@media (min-width: 1600px) {
+  .notes-page {
+    --notes-w: 1000px;
+  }
+  .live-bar h1 {
+    font-size: var(--t-lg);
+  }
+  .tl-item {
+    width: 92px;
+    height: 60px;
+  }
+  .signal {
+    min-height: 44px;
+    padding: 0 18px;
+    font-size: var(--t-md);
+  }
+  .live > .toast {
+    bottom: 112px;
   }
 }
 .understanding {
@@ -1819,6 +2073,8 @@ kbd {
   gap: 14px;
 }
 .toast-action {
+  flex: none;
+  white-space: nowrap;
   border: 0;
   padding: 4px 10px;
   border-radius: 6px;
@@ -1829,4 +2085,141 @@ kbd {
 }
 .toast-action:hover {
   background: rgb(255 255 255 / 0.28);
+}
+
+/* ------------------------------------------------------- learner phone polish */
+
+/* Tells people a picture can be enlarged; on a mouse it appears on hover only. */
+.zoom-chip {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px 5px 8px;
+  border-radius: 999px;
+  background: rgb(23 32 51 / 0.72);
+  color: #fff;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  pointer-events: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .zoom-chip {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .stage-image-frame:hover .zoom-chip,
+  .stage-image-frame:focus-visible .zoom-chip {
+    opacity: 1;
+  }
+}
+
+/* A small press response instead of the grey tap flash. */
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+.btn,
+.choice,
+.signal,
+.tl-item {
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.08s ease;
+}
+.btn:active:not(:disabled),
+.choice:active:not(:disabled),
+.signal:active:not(:disabled),
+.tl-item:active {
+  transform: scale(0.97);
+}
+
+/* On a phone "Connected" is just a green dot; words appear only when something is wrong. */
+@media (max-width: 640px) {
+  .live-bar .pill-ok {
+    font-size: 0;
+    gap: 0;
+    padding: 5px;
+  }
+}
+
+/* Join form: the password came with the link. */
+.password-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--r-control);
+  background: var(--green-wash);
+  color: var(--green);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+.password-note span {
+  flex: 1;
+}
+.password-note .btn {
+  color: var(--ink-2);
+}
+
+/* Home on a phone: people there are mostly joining, so the code box comes first. */
+@media (max-width: 820px) {
+  .home-actions > .field {
+    order: -1;
+  }
+  .home-join .btn {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+  }
+  .home-actions > .btn-primary {
+    background: var(--glass);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+}
+
+/* ------------------------------------------------------------- touch screens */
+
+@media (pointer: coarse) {
+  /* 16px or more, or iPhones zoom the page in when a field is tapped. :where() keeps this
+     weaker than any field that sets its own larger size. */
+  :where(.input, .textarea, .select) {
+    font-size: max(1rem, 1em);
+  }
+  /* Finger-sized targets. */
+  .btn:not(.btn-sm):not(.btn-lg) {
+    min-height: 44px;
+  }
+  .btn-sm {
+    min-height: 40px;
+  }
+  .signal {
+    min-height: 44px;
+  }
+  .correct-toggle {
+    min-height: 40px;
+  }
+  .segmented button {
+    min-height: 38px;
+  }
+  .check input {
+    width: 22px;
+    height: 22px;
+  }
+  .toast-action {
+    min-height: 36px;
+    padding-inline: 14px;
+  }
+  .sheet-row .sheet {
+    padding-right: 48px;
+  }
+  .sheet-delete {
+    width: 38px;
+    height: 38px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
 }

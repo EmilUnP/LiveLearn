@@ -155,6 +155,37 @@ export class ClientRoom extends Store<ClientState> {
     pruneOldNotes();
     void this.loadNotes();
     this.openPeer();
+    document.addEventListener('visibilitychange', this.onWake);
+    window.addEventListener('online', this.onWake);
+    window.addEventListener('pageshow', this.onWake);
+  }
+
+  /**
+   * A phone that was locked or switched to another app usually comes back with a dead
+   * connection that still looks open. Check it straight away instead of waiting for the
+   * ping timeout, and redial at once if it is gone.
+   */
+  private onWake = (): void => {
+    if (this.stopped || document.visibilityState !== 'visible' || terminal.includes(this.state.status)) return;
+    if (!this.conn) {
+      this.redialNow();
+      return;
+    }
+    if (!this.conn.open) return; // still dialling
+    if (this.peer?.disconnected && !this.peer.destroyed) this.peer.reconnect();
+    const conn = this.conn;
+    const askedAt = Date.now();
+    this.send({ t: 'ping' });
+    setTimeout(() => {
+      if (!this.stopped && this.conn === conn && this.lastHeard < askedAt) conn.close();
+    }, 4000);
+  };
+
+  private redialNow(): void {
+    clearTimeout(this.redialTimer);
+    this.redialTimer = undefined;
+    this.attempts = 0;
+    this.dial();
   }
 
   /** Stop without forgetting the saved name/password (page closed). */
@@ -164,6 +195,9 @@ export class ClientRoom extends Store<ClientState> {
       void this.saveNotes();
     }
     this.stopped = true;
+    document.removeEventListener('visibilitychange', this.onWake);
+    window.removeEventListener('online', this.onWake);
+    window.removeEventListener('pageshow', this.onWake);
     this.purgeRemoved();
     clearTimeout(this.redialTimer);
     clearTimeout(this.openTimer);

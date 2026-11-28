@@ -53,6 +53,8 @@ export function Home() {
                   placeholder="K7M Q2P"
                   autoComplete="off"
                   autoCapitalize="characters"
+                  autoCorrect="off"
+                  enterKeyHint="go"
                   spellCheck={false}
                   maxLength={9}
                   aria-describedby={error ? 'home-code-error' : undefined}

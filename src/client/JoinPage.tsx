@@ -4,10 +4,14 @@ import { formatCode, isValidCode } from '../lib/ids';
 import type { RejectReason } from '../lib/protocol';
 import { useStore } from '../lib/store';
 import { navigate } from '../router';
-import { Icon, useToast, Wordmark } from '../ui';
-import { ClientRoom, lastUsedName, loadSavedJoin, type SavedJoin } from './ClientRoom';
+import { useWakeLock } from '../lib/wakeLock';
+import { Icon, Modal, useToast, Wordmark } from '../ui';
+import { ClientRoom, lastUsedName, loadSavedJoin, type ClientStatus, type SavedJoin } from './ClientRoom';
 import { NotesPage, SignalButtons, Timeline, useSaveNotes } from './Notes';
 import { Stage } from './Stage';
+
+/** States where the person is no longer in the room. */
+const terminalStatuses: ClientStatus[] = ['rejected', 'replaced', 'ended', 'error'];
 
 const shownAt = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -109,6 +113,8 @@ function JoinForm({
 }) {
   const [name, setName] = useState(initialName);
   const [password, setPassword] = useState(initialPassword);
+  // A QR code or "link with password" already carries the password: no need to show the field.
+  const [editPassword, setEditPassword] = useState(!initialPassword || !!error);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -132,23 +138,37 @@ function JoinForm({
             onChange={(e) => setName(e.target.value)}
             maxLength={40}
             autoComplete="name"
+            autoCapitalize="words"
+            enterKeyHint={editPassword ? 'next' : 'go'}
             autoFocus={!initialName}
             required
           />
           <span className="field-hint">The host sees this name next to your answers.</span>
         </label>
-        <label className="field">
-          <span className="field-label">Room password</span>
-          <input
-            className="input code"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="off"
-            autoFocus={!!initialName && !initialPassword}
-            inputMode="text"
-            spellCheck={false}
-          />
-        </label>
+        {editPassword ? (
+          <label className="field">
+            <span className="field-label">Room password</span>
+            <input
+              className="input code"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoFocus={!!initialName && (!initialPassword || !!error)}
+              enterKeyHint="go"
+              spellCheck={false}
+            />
+          </label>
+        ) : (
+          <p className="password-note">
+            <Icon name="check" size={16} />
+            <span>Password included in your link</span>
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setEditPassword(true)}>
+              Change
+            </button>
+          </p>
+        )}
         {error && (
           <p className="error-text" role="alert">
             {error}
@@ -206,6 +226,19 @@ function LiveRoom({
 
   const liveId = 'itemId' in state.stage ? state.stage.itemId : null;
   const viewing = viewingId && viewingId !== liveId ? state.notes.find((n) => n.itemId === viewingId) : undefined;
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  // Keep the phone awake while in the room; a locked screen drops the connection.
+  useWakeLock(!terminalStatuses.includes(state.status));
+
+  // Something new went live while this person was looking at an earlier sheet.
+  const lastLive = useRef(liveId);
+  const lookingBack = !!viewing;
+  useEffect(() => {
+    if (liveId === lastLive.current) return;
+    lastLive.current = liveId;
+    if (lookingBack && liveId) notify('The host is showing something new', { label: 'Show me', run: () => setViewingId(null) });
+  }, [liveId, lookingBack, notify]);
 
   const notesPage = (title: string, body: string, back?: { label: string; run: () => void }) => (
     <>
@@ -303,13 +336,7 @@ function LiveRoom({
         <h1>{roomName}</h1>
         {live ? <span className="pill pill-ok">Connected</span> : <span className="pill pill-warn">Reconnecting</span>}
         <span className="who">{state.name}</span>
-        <button
-          className="btn btn-quiet btn-sm"
-          onClick={() => {
-            room.leave();
-            navigate('/');
-          }}
-        >
+        <button className="btn btn-quiet btn-sm" onClick={() => setConfirmLeave(true)}>
           Leave
         </button>
       </header>
@@ -369,6 +396,28 @@ function LiveRoom({
           </button>
         </div>
       </footer>
+      {confirmLeave && (
+        <Modal onClose={() => setConfirmLeave(false)} labelledBy="leave-title">
+          <h2 id="leave-title">Leave this room?</h2>
+          <p>
+            You stop getting new sheets. Your notes stay on this device, and you can come back with the same link.
+          </p>
+          <div className="modal-actions">
+            <button className="btn" onClick={() => setConfirmLeave(false)}>
+              Stay
+            </button>
+            <button
+              className="btn btn-live"
+              onClick={() => {
+                room.leave();
+                navigate('/');
+              }}
+            >
+              Leave
+            </button>
+          </div>
+        </Modal>
+      )}
       {toast}
     </div>
   );

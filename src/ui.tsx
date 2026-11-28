@@ -79,6 +79,13 @@ const paths: Record<string, ReactNode> = {
   ),
   stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  zoomIn: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-4.4-4.4M11 8v6M8 11h6" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {

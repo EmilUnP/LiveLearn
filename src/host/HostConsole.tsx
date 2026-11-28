@@ -5,6 +5,7 @@ import { randomId } from '../lib/ids';
 import type { Item } from '../lib/protocol';
 import { readJson, writeJson } from '../lib/storage';
 import { useStore } from '../lib/store';
+import { useWakeLock } from '../lib/wakeLock';
 import { Icon, Modal, useToast, Wordmark } from '../ui';
 import { HostRoom, signalCounts, type RoomConfig } from './HostRoom';
 import { Library } from './Library';
@@ -46,6 +47,9 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
   useEffect(() => {
     if (state.status === 'ended') onEnded();
   }, [state.status, onEnded]);
+
+  // This tab is the room's server: if the laptop sleeps, everyone drops out.
+  useWakeLock(state.status !== 'ended');
 
   // Pick something sensible to edit once saved sheets load.
   const selected = state.items.find((i) => i.id === selectedId) ?? null;
@@ -250,8 +254,8 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
               }}
             />
           </div>
-          <div style={{ padding: '10px 14px 0' }}>
-            <label className="check" style={{ fontSize: 'var(--t-sm)' }}>
+          <div className="autoshow">
+            <label className="check">
               <input type="checkbox" checked={autoShow} onChange={(e) => setAutoShow(e.target.checked)} />
               Show new pictures right away
             </label>
