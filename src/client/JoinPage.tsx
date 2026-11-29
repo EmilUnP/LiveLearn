@@ -46,6 +46,8 @@ export function JoinPage({ code }: { code: string }) {
   }, [code]);
 
   const [creds, setCreds] = useState<SavedJoin | null>(initial.auto);
+  // What they typed last, so a wrong password does not wipe their name too.
+  const [lastTried, setLastTried] = useState<SavedJoin | null>(null);
   const [formError, setFormError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
@@ -72,11 +74,12 @@ export function JoinPage({ code }: { code: string }) {
     return (
       <JoinForm
         code={code}
-        initialName={initial.name}
-        initialPassword={initial.password}
+        initialName={lastTried?.name ?? initial.name}
+        initialPassword={lastTried?.password ?? initial.password}
         error={formError}
         onSubmit={(c) => {
           setFormError('');
+          setLastTried(c);
           setCreds(c);
           setAttempt((a) => a + 1);
         }}
