@@ -1,3 +1,4 @@
+import { Analytics } from '@vercel/analytics/react';
 import { lazy, Suspense, useEffect } from 'react';
 import { Home } from './Home';
 import { APP_NAME } from './lib/config';
@@ -21,7 +22,18 @@ export function App() {
   if (path === '/host' || path === '/host/') page = <HostPage />;
   else if (roomMatch) page = <JoinPage key={roomMatch[1]} code={normalizeCode(roomMatch[1])} />;
 
-  return <Suspense fallback={<PageLoading />}>{page}</Suspense>;
+  return (
+    <>
+      <Suspense fallback={<PageLoading />}>{page}</Suspense>
+      <Analytics
+        beforeSend={(event) => ({
+          ...event,
+          // Room codes are the join secret; count the page without storing them.
+          url: event.url.replace(/\/r\/[^/?#]+/g, '/r/[code]'),
+        })}
+      />
+    </>
+  );
 }
 
 function PageLoading() {
