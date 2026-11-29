@@ -1,4 +1,3 @@
-import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { joinUrl } from '../lib/config';
 import { formatCode } from '../lib/ids';
@@ -106,7 +105,10 @@ export function QrModal({ state, onClose }: { state: HostState; onClose: () => v
 
   useEffect(() => {
     let cancelled = false;
-    QRCode.toDataURL(url, { margin: 1, width: 760, errorCorrectionLevel: 'M', color: { dark: '#172033', light: '#ffffff' } })
+    import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(url, { margin: 1, width: 760, errorCorrectionLevel: 'M', color: { dark: '#172033', light: '#ffffff' } }),
+      )
       .then((d) => !cancelled && setSrc(d))
       .catch(() => setSrc(''));
     return () => {

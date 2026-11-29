@@ -3,10 +3,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Signal } from '../lib/protocol';
-import { downloadBlob } from '../lib/pdf';
+import { downloadBlob } from '../lib/download';
 import { Icon, Modal, Wordmark } from '../ui';
 import type { NoteEntry } from './ClientRoom';
-import { makeNotesPdf, notesFileName } from './notesPdf';
 import { Stage } from './Stage';
 
 const time = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -25,6 +24,8 @@ export function useSaveNotes(roomName: string, learnerName: string, notes: NoteE
     if (busy || !notes.length) return;
     setBusy(true);
     try {
+      // Loaded on first use: most people never save, so phones skip this code until then.
+      const { makeNotesPdf, notesFileName } = await import('./notesPdf');
       const pdf = await makeNotesPdf(roomName, learnerName, notes);
       downloadBlob(pdf, notesFileName(roomName));
       notify('Notes saved as PDF');
@@ -165,7 +166,7 @@ export function NotesPage({
           <div className="notes-actions">
             {notes.length > 0 && (
               <button className="btn btn-primary" onClick={() => void save()} disabled={busy}>
-                <Icon name="upload" size={16} />
+                <Icon name="download" size={16} />
                 {busy ? 'Making the PDF…' : 'Save my notes as PDF'}
               </button>
             )}

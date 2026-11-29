@@ -23,15 +23,10 @@ import {
   type Signal,
   type StageView,
 } from '../lib/protocol';
-import { readJson, removeKey, writeJson } from '../lib/storage';
+import { forgetHostConfig, type RoomConfig } from '../lib/hostConfig';
 import { Store } from '../lib/store';
 
-export interface RoomConfig {
-  code: string;
-  name: string;
-  password: string;
-  createdAt: number;
-}
+export { loadHostConfig, saveHostConfig, type RoomConfig } from '../lib/hostConfig';
 
 export interface Participant {
   clientId: string;
@@ -103,11 +98,7 @@ export interface RemovedSheet {
   wasLive: boolean;
 }
 
-const CONFIG_KEY = 'livelearn.host.v1';
 const dataKey = (code: string) => `room:${code}`;
-
-export const loadHostConfig = () => readJson<RoomConfig>(CONFIG_KEY);
-export const saveHostConfig = (c: RoomConfig) => writeJson(CONFIG_KEY, c);
 
 export function resultsFor(item: QuestionItem, answers: HostState['answers']): QuestionResults {
   const counts = item.options.map(() => 0);
@@ -277,7 +268,7 @@ export class HostRoom extends Store<HostState> {
     for (const link of this.links.values()) this.send(link, { t: 'ended' });
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    removeKey(CONFIG_KEY);
+    forgetHostConfig();
     await idbDel(dataKey(this.state.config.code)).catch(() => undefined);
     // Give the "ended" messages a moment to leave before the connections drop.
     await new Promise((r) => setTimeout(r, 400));

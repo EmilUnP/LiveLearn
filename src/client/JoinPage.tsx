@@ -410,7 +410,7 @@ function LiveRoom({
             All notes
           </button>
           <button className="btn btn-sm btn-primary" onClick={() => void save()} disabled={saving || !state.notes.length}>
-            <Icon name="upload" size={15} />
+            <Icon name="download" size={15} />
             {saving ? 'Saving…' : 'Save PDF'}
           </button>
         </div>

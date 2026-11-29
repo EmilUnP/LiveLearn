@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import { APP_NAME } from './lib/config';
 import { navigate } from './router';
 
@@ -79,6 +79,7 @@ const paths: Record<string, ReactNode> = {
   ),
   stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
+  download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   zoomIn: (
     <>
@@ -172,6 +173,39 @@ export function useToast(): [ReactNode, (msg: string, action?: ToastAction) => v
     </div>
   ) : null;
   return [node, show];
+}
+
+/**
+ * Catches a crash anywhere below it and offers a reload instead of a blank page.
+ * Rooms, answers and notes are saved on the device, so a reload picks up where it was.
+ * Also covers a page that fails to load its code (e.g. after a new version went live).
+ */
+export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[app] crashed', error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="center-page">
+        <Wordmark />
+        <div className="form-card notice" role="alert">
+          <h1>Something went wrong on this page</h1>
+          <p>Nothing is lost: rooms, answers and notes are saved on this device. Reloading the page usually fixes it.</p>
+          <button className="btn btn-primary" onClick={() => window.location.reload()}>
+            Reload the page
+          </button>
+        </div>
+      </div>
+    );
+  }
 }
 
 export async function copyText(text: string): Promise<boolean> {

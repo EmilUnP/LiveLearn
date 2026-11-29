@@ -1,10 +1,13 @@
-import { useEffect } from 'react';
-import { HostPage } from './host/HostPage';
-import { JoinPage } from './client/JoinPage';
+import { lazy, Suspense, useEffect } from 'react';
 import { Home } from './Home';
-import { normalizeCode } from './lib/ids';
 import { APP_NAME } from './lib/config';
+import { normalizeCode } from './lib/ids';
 import { usePathname } from './router';
+
+// Each side loads only its own code: a learner's phone never downloads the host
+// console, and the home page needs neither.
+const HostPage = lazy(() => import('./host/HostPage').then((m) => ({ default: m.HostPage })));
+const JoinPage = lazy(() => import('./client/JoinPage').then((m) => ({ default: m.JoinPage })));
 
 export function App() {
   const path = usePathname();
@@ -14,7 +17,18 @@ export function App() {
     if (!roomMatch && path !== '/host') document.title = APP_NAME;
   }, [path, roomMatch]);
 
-  if (path === '/host' || path === '/host/') return <HostPage />;
-  if (roomMatch) return <JoinPage key={roomMatch[1]} code={normalizeCode(roomMatch[1])} />;
-  return <Home />;
+  let page = <Home />;
+  if (path === '/host' || path === '/host/') page = <HostPage />;
+  else if (roomMatch) page = <JoinPage key={roomMatch[1]} code={normalizeCode(roomMatch[1])} />;
+
+  return <Suspense fallback={<PageLoading />}>{page}</Suspense>;
+}
+
+function PageLoading() {
+  return (
+    <div className="page-loading" role="status">
+      <div className="spinner" aria-hidden="true" />
+      <span className="sr-only">Loading</span>
+    </div>
+  );
 }

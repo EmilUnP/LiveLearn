@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { loadHostConfig } from './host/HostRoom';
+import { loadHostConfig } from './lib/hostConfig';
 import { isValidCode, normalizeCode } from './lib/ids';
 import { navigate } from './router';
 import { Wordmark } from './ui';

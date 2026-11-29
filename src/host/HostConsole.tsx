@@ -9,6 +9,7 @@ import { useWakeLock } from '../lib/wakeLock';
 import { Icon, Modal, useToast, Wordmark } from '../ui';
 import { HostRoom, signalCounts, type RoomConfig } from './HostRoom';
 import { Library } from './Library';
+import { downloadResults, hasResults } from './results';
 import { ScreenBar, useScreenShare } from './ScreenBar';
 import { SheetEditor } from './SheetEditor';
 import { InvitePanel, PeoplePanel, QrModal } from './SidePanel';
@@ -156,6 +157,16 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
     [room, selectedId, notify],
   );
 
+  const saveResults = () => {
+    try {
+      downloadResults(room.getState());
+      notify('Results downloaded');
+    } catch (err) {
+      console.warn('[host] results export failed', err);
+      notify('Could not make the results file. Try again.');
+    }
+  };
+
   const addQuestion = () => {
     const item: Item = {
       id: randomId(),
@@ -284,6 +295,18 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
         <aside className="console-col console-right" aria-label="Room">
           <InvitePanel state={state} notify={notify} onShowQr={() => setShowQr(true)} />
           <PeoplePanel room={room} state={state} />
+          <section className="results-panel" aria-labelledby="results-title">
+            <h2 id="results-title" className="section-title">
+              Results
+            </h2>
+            <p className="muted">Every answer and "I'm lost" mark, as a spreadsheet to keep.</p>
+            <div>
+              <button className="btn btn-sm" disabled={!hasResults(state)} onClick={saveResults}>
+                <Icon name="download" size={16} />
+                Download results
+              </button>
+            </div>
+          </section>
         </aside>
       </div>
 
@@ -299,8 +322,15 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
           <p>
             Everyone is disconnected, the link stops working, and your sheets and answers are removed from this
             computer.
+            {hasResults(state) && ' Download the results first if you want to keep the answers.'}
           </p>
           <div className="modal-actions">
+            {hasResults(state) && (
+              <button className="btn modal-action-start" onClick={saveResults}>
+                <Icon name="download" size={16} />
+                Download results
+              </button>
+            )}
             <button className="btn" onClick={() => setConfirmEnd(false)}>
               Keep it open
             </button>

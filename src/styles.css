@@ -609,6 +609,19 @@ img {
     transform: rotate(360deg);
   }
 }
+/* Shown for the moment a page's code is loading. Appears after a short delay so a fast
+   load never flashes a spinner. */
+.page-loading {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  animation: appear 0.2s ease 0.3s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
 
 /* ------------------------------------------------------------- host console */
 
@@ -1157,6 +1170,17 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
+}
+/* A secondary action kept apart on the left (e.g. "Download results" before ending). */
+.modal-action-start {
+  margin-right: auto;
+}
+.modal:has(.modal-action-start) {
+  max-width: 500px;
+}
+.results-panel {
+  display: grid;
   gap: 8px;
 }
 .qr-modal {
