@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { APP_NAME } from '../lib/config';
 import { randomCode, randomPassword } from '../lib/ids';
 import { navigate } from '../router';
 import { Wordmark } from '../ui';
@@ -7,12 +8,19 @@ import { loadHostConfig, saveHostConfig, type RoomConfig } from './HostRoom';
 
 export function HostPage() {
   const [config, setConfig] = useState<RoomConfig | null>(loadHostConfig);
+  // "Start a new room" on the home page links to /host?new: end the saved room first,
+  // then go straight to a fresh one.
+  const [startingNew, setStartingNew] = useState(() => new URLSearchParams(window.location.search).has('new'));
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, '', '/host');
+  }, []);
 
   if (!config) {
     return (
       <CreateRoom
         onCreate={(c) => {
           saveHostConfig(c);
+          setStartingNew(false);
           setConfig(c);
         }}
       />
@@ -22,9 +30,11 @@ export function HostPage() {
     <HostConsole
       key={config.code}
       config={config}
+      startingNew={startingNew}
+      onKeepRoom={() => setStartingNew(false)}
       onEnded={() => {
         setConfig(null);
-        navigate('/');
+        if (!startingNew) navigate('/');
       }}
     />
   );
@@ -33,6 +43,10 @@ export function HostPage() {
 function CreateRoom({ onCreate }: { onCreate: (c: RoomConfig) => void }) {
   const [name, setName] = useState('');
   const [password, setPassword] = useState(randomPassword);
+
+  useEffect(() => {
+    document.title = `Start a room | ${APP_NAME}`;
+  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

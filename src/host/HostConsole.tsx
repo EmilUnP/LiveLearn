@@ -16,7 +16,18 @@ import { InvitePanel, PeoplePanel, QrModal } from './SidePanel';
 
 const AUTO_SHOW_KEY = 'livelearn.autoShow';
 
-export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: () => void }) {
+export function HostConsole({
+  config,
+  onEnded,
+  startingNew = false,
+  onKeepRoom,
+}: {
+  config: RoomConfig;
+  onEnded: () => void;
+  /** Opened from "Start a new room": ask to end this room first. */
+  startingNew?: boolean;
+  onKeepRoom?: () => void;
+}) {
   const room = useMemo(() => new HostRoom(config), [config]);
   const state = useStore(room);
   const [toast, notify] = useToast();
@@ -24,7 +35,11 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
   const [autoShow, setAutoShowState] = useState(() => readJson<boolean>(AUTO_SHOW_KEY) ?? true);
   const [dragging, setDragging] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(startingNew);
+  const keepRoom = () => {
+    setConfirmEnd(false);
+    onKeepRoom?.();
+  };
   const fileInput = useRef<HTMLInputElement>(null);
   const share = useScreenShare(room, notify);
 
@@ -317,10 +332,11 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
       )}
       {showQr && <QrModal state={state} onClose={() => setShowQr(false)} />}
       {confirmEnd && (
-        <Modal onClose={() => setConfirmEnd(false)} labelledBy="end-title">
-          <h2 id="end-title">End this room?</h2>
+        <Modal onClose={keepRoom} labelledBy="end-title">
+          <h2 id="end-title">{startingNew ? 'Start a new room?' : 'End this room?'}</h2>
           <p>
-            Everyone is disconnected, the link stops working, and your sheets and answers are removed from this
+            {startingNew && `A new room gets a new code and password, so “${config.name}” ends first. `}
+            Everyone in it is disconnected, its link stops working, and its sheets and answers are removed from this
             computer.
             {hasResults(state) && ' Download the results first if you want to keep the answers.'}
           </p>
@@ -331,11 +347,11 @@ export function HostConsole({ config, onEnded }: { config: RoomConfig; onEnded: 
                 Download results
               </button>
             )}
-            <button className="btn" onClick={() => setConfirmEnd(false)}>
-              Keep it open
+            <button className="btn" onClick={keepRoom}>
+              {startingNew ? 'Keep this room' : 'Keep it open'}
             </button>
             <button className="btn btn-live" onClick={() => void room.end()}>
-              End room
+              {startingNew ? 'End it and start new' : 'End room'}
             </button>
           </div>
         </Modal>

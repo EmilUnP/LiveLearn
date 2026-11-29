@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { loadHostConfig } from './lib/hostConfig';
-import { isValidCode, normalizeCode } from './lib/ids';
+import { formatCode, isValidCode, normalizeCode } from './lib/ids';
 import { navigate } from './router';
 import { Wordmark } from './ui';
 
@@ -73,15 +73,16 @@ export function Home() {
 
           {saved && (
             <p className="home-resume">
-              Your room “{saved.name}” is still set up on this computer.{' '}
+              Your room “{saved.name}” (code <span className="code">{formatCode(saved.code)}</span>) is still open on
+              this computer. Opening it keeps the same code and password.{' '}
               <a
-                href="/host"
+                href="/host?new"
                 onClick={(e) => {
                   e.preventDefault();
-                  navigate('/host');
+                  navigate('/host?new');
                 }}
               >
-                Go back to it
+                Start a new room
               </a>
             </p>
           )}
