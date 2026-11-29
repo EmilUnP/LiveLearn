@@ -27,7 +27,17 @@ export function peerOptions(): PeerOptions {
   return options;
 }
 
+/**
+ * Where learners open the room. Usually this page's own address, but when the host runs
+ * the app on their laptop (start-livelearn.bat) and opens it at localhost, phones need the
+ * laptop's Wi-Fi address instead, which the script passes in as VITE_JOIN_ORIGIN.
+ */
+function joinOrigin(): string {
+  const configured = (import.meta.env.VITE_JOIN_ORIGIN as string | undefined)?.trim().replace(/\/+$/, '');
+  return configured || window.location.origin;
+}
+
 export function joinUrl(code: string, password?: string): string {
-  const base = `${window.location.origin}/r/${code}`;
+  const base = `${joinOrigin()}/r/${code}`;
   return password ? `${base}#k=${encodeURIComponent(password)}` : base;
 }
