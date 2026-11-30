@@ -51,7 +51,32 @@ export interface QuestionItem {
   spotlight?: string | null;
 }
 
-export type Item = ImageItem | TextItem | QuestionItem;
+/** One pen stroke on a board, in board units (the board is BOARD_W wide). */
+export interface Stroke {
+  id: string;
+  /** Colour as #rrggbb. */
+  c: string;
+  /** Line width. */
+  w: number;
+  /** Highlighter: see-through, drawn under the pen strokes. */
+  hl?: boolean;
+  /** Points: x1, y1, x2, y2, ... as whole numbers. */
+  p: number[];
+}
+
+/** A whiteboard: blank, or a picture to draw on. The host draws; everyone sees it live. */
+export interface BoardItem {
+  id: string;
+  kind: 'board';
+  createdAt: number;
+  title: string;
+  /** Height in board units; the width is always BOARD_W. */
+  h: number;
+  strokes: Stroke[];
+  background: { imageId: string; dataUrl: string; width: number; height: number } | null;
+}
+
+export type Item = ImageItem | TextItem | QuestionItem | BoardItem;
 
 /** A question a learner sent to the host. */
 export interface Ask {
@@ -81,6 +106,7 @@ export type StageView =
       height: number;
     }
   | { kind: 'text'; itemId: string; text: string }
+  | { kind: 'board'; itemId: string; title: string; h: number; strokes: Stroke[]; imageId: string | null }
   | {
       kind: 'question';
       itemId: string;
@@ -115,6 +141,8 @@ export type HostMsg =
   | { t: 'stage'; stage: StageView; now?: number }
   /** The host got this question. */
   | { t: 'asked'; id: string }
+  /** A stroke on the live board, sent again and again as it grows while the host draws. */
+  | { t: 'ink'; itemId: string; stroke: Stroke }
   | { t: 'replaced' }
   | { t: 'ended' }
   | { t: 'pong' }
@@ -124,6 +152,13 @@ export type HostMsg =
   | { t: 'restored'; itemIds: string[] }
   /** Sheets shown while this learner was disconnected, oldest first, so their notes have no gaps. */
   | { t: 'missed'; sheets: MissedSheet[] };
+
+/** The picture a sheet shows, if any: a picture sheet, or a board drawn on a picture. */
+export function stageImageId(stage: StageView): string | null {
+  if (stage.kind === 'image') return stage.imageId;
+  if (stage.kind === 'board') return stage.imageId;
+  return null;
+}
 
 export interface MissedSheet {
   stage: Exclude<StageView, { kind: 'empty' }>;

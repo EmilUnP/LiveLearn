@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Stage } from '../client/Stage';
-import type { ImageItem, Item, QuestionItem, TextItem } from '../lib/protocol';
+import type { BoardItem, ImageItem, Item, QuestionItem, TextItem } from '../lib/protocol';
 import { Icon } from '../ui';
+import { BoardEditor } from './BoardEditor';
 import {
   buildStage,
   isShowable,
@@ -74,19 +75,24 @@ export function SheetEditor({
         )}
       </div>
 
-      <div className={`glass${live ? ' is-live' : ''}`}>
-        <div className="glass-frame">
-          <Stage
-            view={view}
-            imageUrl={item.kind === 'image' ? item.dataUrl : null}
-            enterKey={item.kind === 'image' ? item.imageId : item.id}
-            mode="preview"
-          />
+      {item.kind === 'board' ? (
+        <BoardEditor room={room} item={item} live={live} />
+      ) : (
+        <div className={`glass${live ? ' is-live' : ''}`}>
+          <div className="glass-frame">
+            <Stage
+              view={view}
+              imageUrl={item.kind === 'image' ? item.dataUrl : null}
+              enterKey={item.kind === 'image' ? item.imageId : item.id}
+              mode="preview"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="editor">
-        {item.kind === 'image' && <ImageFields room={room} item={item} />}
+        {item.kind === 'image' && <ImageFields room={room} item={item} onSelect={onSelect} />}
+        {item.kind === 'board' && <BoardFields room={room} item={item} live={live} />}
         {item.kind === 'text' && <TextFields room={room} item={item} live={live} />}
         {item.kind === 'question' && <QuestionFields room={room} state={state} item={item} live={live} />}
 
@@ -127,10 +133,45 @@ export function SheetEditor({
   );
 }
 
-function ImageFields({ room, item }: { room: HostRoom; item: ImageItem }) {
+function BoardFields({ room, item, live }: { room: HostRoom; item: BoardItem; live: boolean }) {
+  return (
+    <>
+      <label className="field">
+        <span className="field-label">Title</span>
+        <input
+          className="input"
+          value={item.title}
+          maxLength={120}
+          placeholder="Optional, shown under the board"
+          onChange={(e) => room.replaceItem({ ...item, title: e.target.value })}
+        />
+      </label>
+      <p className="muted">
+        Draw with the mouse, a pen or your finger.{' '}
+        {live ? 'Everyone sees each line as you draw it.' : 'Show the board and everyone sees each line as you draw it.'}
+      </p>
+    </>
+  );
+}
+
+function ImageFields({
+  room,
+  item,
+  onSelect,
+}: {
+  room: HostRoom;
+  item: ImageItem;
+  onSelect: (id: string | null) => void;
+}) {
   const kb = Math.round((item.dataUrl.length * 0.75) / 1024);
   return (
     <>
+      <div>
+        <button className="btn btn-sm" onClick={() => onSelect(room.addBoard(item).id)}>
+          <Icon name="board" size={16} />
+          Draw on this picture
+        </button>
+      </div>
       <label className="field">
         <span className="field-label">Caption</span>
         <input

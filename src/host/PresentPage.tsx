@@ -5,7 +5,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stage } from '../client/Stage';
+import { cleanStroke, upsertStroke } from '../lib/board';
 import { APP_NAME } from '../lib/config';
+import { stageImageId } from '../lib/protocol';
 import { formatCode } from '../lib/ids';
 import { PRESENT_CHANNEL, presentSupported, type PresentState, type ToHost, type ToPresenter } from '../lib/presentFeed';
 import { Icon, Wordmark } from '../ui';
@@ -35,6 +37,16 @@ export function PresentPage() {
       const m = e.data;
       if (m?.t === 'state') setFeed(m);
       else if (m?.t === 'bye') setFeed(null);
+      else if (m?.t === 'ink') {
+        const stroke = cleanStroke(m.stroke);
+        if (stroke) {
+          setFeed((f) =>
+            f && f.stage.kind === 'board' && f.stage.itemId === m.itemId
+              ? { ...f, stage: { ...f.stage, strokes: upsertStroke(f.stage.strokes, stroke) } }
+              : f,
+          );
+        }
+      }
       else if (m?.t === 'image') {
         asked.current.delete(m.imageId);
         setImages((prev) => {
@@ -56,7 +68,7 @@ export function PresentPage() {
 
   // Ask for a picture this window has not received yet.
   const stage = feed?.stage;
-  const imageId = stage?.kind === 'image' ? stage.imageId : null;
+  const imageId = stage ? stageImageId(stage) : null;
   useEffect(() => {
     if (!imageId || images[imageId] || asked.current.has(imageId)) return;
     asked.current.add(imageId);

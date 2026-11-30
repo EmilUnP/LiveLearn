@@ -2111,6 +2111,72 @@ kbd {
   background: rgb(255 255 255 / 0.28);
 }
 
+/* Whiteboard: the board keeps its shape and fits the glass. */
+.stage-board {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.board-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 10px;
+}
+/* Host: drawing tools and the drawing surface. */
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.board-tools .spacer {
+  flex: 1;
+}
+.pen-btn {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--glass);
+  cursor: pointer;
+}
+.pen-btn[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+.pen-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.pen-dot.is-hl {
+  width: 24px;
+  height: 12px;
+  border-radius: 4px;
+  opacity: 0.8;
+}
+.board-draw {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The add buttons: five now, so let them flow. */
+.add-row {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+}
+
+.thumb-board,
+.tl-board {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 /* Question countdown. Sized in the question's em, so it scales with the glass. */
 .q-timer {
   display: grid;

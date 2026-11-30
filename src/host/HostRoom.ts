@@ -13,6 +13,7 @@ import {
   sendMessage,
   type AnswerValue,
   type Ask,
+  type BoardItem,
   type ClientMsg,
   type HostMsg,
   type ImageItem,
@@ -23,7 +24,9 @@ import {
   type RejectReason,
   type Signal,
   type StageView,
+  type Stroke,
 } from '../lib/protocol';
+import { BLANK_BOARD_H, BOARD_W, MAX_STROKES, upsertStroke } from '../lib/board';
 import { forgetHostConfig, type RoomConfig } from '../lib/hostConfig';
 import { Store } from '../lib/store';
 
@@ -149,6 +152,15 @@ export function buildStage(item: Item | null, answers: HostState['answers'], cli
       };
     case 'text':
       return { kind: 'text', itemId: item.id, text: item.text };
+    case 'board':
+      return {
+        kind: 'board',
+        itemId: item.id,
+        title: item.title,
+        h: item.h,
+        strokes: item.strokes,
+        imageId: item.background?.imageId ?? null,
+      };
     case 'question':
       return {
         kind: 'question',
@@ -182,9 +194,18 @@ export function itemLabel(item: Item): string {
     }
     case 'text':
       return item.text.trim().split('\n')[0] || '';
+    case 'board':
+      return item.title.trim() || (item.background ? 'Drawing on a picture' : 'Board');
     case 'question':
       return item.prompt.trim() || '';
   }
+}
+
+/** The picture a sheet carries, if any: a picture sheet, or a board drawn on a picture. */
+export function itemPicture(item: Item | null | undefined): { imageId: string; dataUrl: string } | null {
+  if (item?.kind === 'image') return { imageId: item.imageId, dataUrl: item.dataUrl };
+  if (item?.kind === 'board' && item.background) return item.background;
+  return null;
 }
 
 /** A question can go live once it has a prompt (and two filled options for choice). */
@@ -211,6 +232,7 @@ export class HostRoom extends Store<HostState> {
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   /** Question id -> timer that closes its answers. */
   private closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private inkListeners = new Set<(itemId: string, stroke: Stroke) => void>();
   private lastErrorHint = '';
 
   constructor(config: RoomConfig) {
@@ -546,10 +568,10 @@ export class HostRoom extends Store<HostState> {
 
   private onNeedImage(link: Link, imageId: unknown): void {
     if (!link.clientId || typeof imageId !== 'string') return;
-    const item = this.state.items.find((i): i is ImageItem => i.kind === 'image' && i.imageId === imageId);
-    if (!item) return;
-    this.send(link, { t: 'image', imageId: item.imageId, dataUrl: item.dataUrl });
-    link.sentImages.add(item.imageId);
+    const picture = this.state.items.map(itemPicture).find((p) => p?.imageId === imageId);
+    if (!picture) return;
+    this.send(link, { t: 'image', imageId: picture.imageId, dataUrl: picture.dataUrl });
+    link.sentImages.add(picture.imageId);
   }
 
   // -------------------------------------------------------------------- stage
@@ -564,10 +586,10 @@ export class HostRoom extends Store<HostState> {
 
   private pushStage(link: Link): void {
     if (!link.clientId || !link.conn.open) return;
-    const item = this.liveItem();
-    if (item?.kind === 'image' && !link.sentImages.has(item.imageId)) {
-      this.send(link, { t: 'image', imageId: item.imageId, dataUrl: item.dataUrl });
-      link.sentImages.add(item.imageId);
+    const picture = itemPicture(this.liveItem());
+    if (picture && !link.sentImages.has(picture.imageId)) {
+      this.send(link, { t: 'image', imageId: picture.imageId, dataUrl: picture.dataUrl });
+      link.sentImages.add(picture.imageId);
     }
     const stage = this.stageFor(link.clientId);
     const json = JSON.stringify(stage);
@@ -722,6 +744,51 @@ export class HostRoom extends Store<HostState> {
     this.setState({ liveId: id, shownLog });
     this.persistSoon();
     this.broadcast();
+  }
+
+  // -------------------------------------------------------------- whiteboard
+
+  /** A new board: blank, or with a picture to draw on. Selected but not shown yet. */
+  addBoard(from?: ImageItem): BoardItem {
+    const item: BoardItem = {
+      id: randomId(),
+      kind: 'board',
+      createdAt: Date.now(),
+      title: from?.caption ?? '',
+      h: from ? Math.max(200, Math.min(3000, Math.round((BOARD_W * from.height) / from.width))) : BLANK_BOARD_H,
+      strokes: [],
+      background: from
+        ? { imageId: randomId(), dataUrl: from.dataUrl, width: from.width, height: from.height }
+        : null,
+    };
+    this.addItem(item, false);
+    return item;
+  }
+
+  /** A stroke still being drawn: goes straight to everyone watching, without saving. */
+  inkStroke(itemId: string, stroke: Stroke): void {
+    if (this.state.liveId === itemId) this.sendToJoined({ t: 'ink', itemId, stroke });
+    for (const listener of this.inkListeners) listener(itemId, stroke);
+  }
+
+  /** Hears every stroke as it is drawn (the projector window uses this). */
+  onInk(listener: (itemId: string, stroke: Stroke) => void): () => void {
+    this.inkListeners.add(listener);
+    return () => this.inkListeners.delete(listener);
+  }
+
+  /** A finished stroke: saved with the board and sent to everyone with the stage. */
+  addStroke(itemId: string, stroke: Stroke): void {
+    const item = this.state.items.find((i) => i.id === itemId);
+    if (item?.kind !== 'board' || item.strokes.length >= MAX_STROKES) return;
+    this.replaceItem({ ...item, strokes: upsertStroke(item.strokes, stroke) });
+  }
+
+  /** Replaces all strokes (undo, clear, and undoing a clear). */
+  setStrokes(itemId: string, strokes: Stroke[]): void {
+    const item = this.state.items.find((i) => i.id === itemId);
+    if (item?.kind !== 'board') return;
+    this.replaceItem({ ...item, strokes });
   }
 
   /** Starts a countdown on a question; answers close by themselves at zero. Null stops it. */

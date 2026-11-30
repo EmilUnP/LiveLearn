@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { AnswerValue, StageView } from '../lib/protocol';
 import { Icon } from '../ui';
+import { BoardSvg } from './BoardSvg';
 
 /**
  * participant: live and interactive. history: a sheet seen earlier, read-only.
@@ -49,9 +50,22 @@ export function Stage({ view, imageUrl, enterKey, mode, onAnswer, offline = fals
         {view.kind === 'image' && <ImageStage view={view} url={imageUrl} mode={mode} />}
         {view.kind === 'text' && <p className="stage-text">{view.text || ' '}</p>}
         {view.kind === 'question' && <QuestionStage view={view} mode={mode} onAnswer={onAnswer} offline={offline} />}
+        {view.kind === 'board' && (
+          <div className="stage-board">
+            <BoardSvg
+              className="board-svg"
+              h={view.h}
+              strokes={view.strokes}
+              background={imageUrl}
+              label={view.title || 'Whiteboard'}
+            />
+            {view.title && <p className="stage-caption">{view.title}</p>}
+          </div>
+        )}
       </div>
       {mode === 'participant' && (
         <p className="sr-only" aria-live="polite">
+          {view.kind === 'board' && 'The host is drawing on the board.'}
           {view.kind === 'image' && 'The host is showing a picture.'}
           {view.kind === 'text' && `The host wrote: ${view.text}`}
           {view.kind === 'question' && `New question: ${view.prompt}`}

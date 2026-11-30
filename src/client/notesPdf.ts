@@ -1,6 +1,7 @@
 // Turns a learner's notes into a PDF they can keep: every sheet they saw, with
 // their own answers and their "I'm lost" / "Got it" marks.
 
+import { BOARD_W, strokePath } from '../lib/board';
 import { buildPdf, canvasToPage, type PdfPage } from '../lib/pdf';
 import type { NoteEntry } from './ClientRoom';
 
@@ -140,6 +141,40 @@ async function drawSheet(ctx: CanvasRenderingContext2D, note: NoteEntry, index: 
 
   if (stage.kind === 'text') {
     y = text(ctx, stage.text, 0, y, CW, `500 32px ${FONT}`, C.ink, 46, 40);
+  }
+
+  if (stage.kind === 'board') {
+    // Same order as on screen: picture, highlighter, then pen.
+    const maxH = PAGE_H - MARGIN * 2 - FOOTER - 220;
+    const scale = Math.min(CW / BOARD_W, maxH / stage.h);
+    const w = BOARD_W * scale;
+    const h = stage.h * scale;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, y, w, h);
+    const img = note.imageUrl ? await loadImage(note.imageUrl) : null;
+    if (img) {
+      const s = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+      const iw = img.naturalWidth * s;
+      const ih = img.naturalHeight * s;
+      ctx.drawImage(img, (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+    }
+    ctx.save();
+    ctx.translate(0, y);
+    ctx.scale(scale, scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const s of [...stage.strokes.filter((s) => s.hl), ...stage.strokes.filter((s) => !s.hl)]) {
+      ctx.globalAlpha = s.hl ? 0.4 : 1;
+      ctx.strokeStyle = s.c;
+      ctx.lineWidth = s.w;
+      ctx.stroke(new Path2D(strokePath(s.p)));
+    }
+    ctx.restore();
+    ctx.strokeStyle = C.line;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, y + 1, w - 2, h - 2);
+    y += h + 18;
+    if (stage.title) y = text(ctx, stage.title, 0, y, CW, `600 28px ${FONT}`, C.ink, 38, 6) + 4;
   }
 
   if (stage.kind === 'question') {

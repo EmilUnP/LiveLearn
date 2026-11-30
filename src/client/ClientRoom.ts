@@ -17,7 +17,9 @@ import {
   type RejectReason,
   type Signal,
   type StageView,
+  stageImageId,
 } from '../lib/protocol';
+import { cleanStroke, upsertStroke } from '../lib/board';
 import { readJson, removeKey, writeJson } from '../lib/storage';
 import { Store } from '../lib/store';
 
@@ -426,12 +428,12 @@ export class ClientRoom extends Store<ClientState> {
       case 'image': {
         this.cacheImage(msg.imageId, msg.dataUrl);
         const patch: Partial<ClientState> = {};
-        if (this.state.stage.kind === 'image' && this.state.stage.imageId === msg.imageId) {
+        if (stageImageId(this.state.stage) === msg.imageId) {
           patch.imageUrl = msg.dataUrl;
         }
-        if (this.state.notes.some((n) => n.stage.kind === 'image' && n.stage.imageId === msg.imageId)) {
+        if (this.state.notes.some((n) => stageImageId(n.stage) === msg.imageId)) {
           patch.notes = this.state.notes.map((n) =>
-            n.stage.kind === 'image' && n.stage.imageId === msg.imageId ? { ...n, imageUrl: msg.dataUrl } : n,
+            stageImageId(n.stage) === msg.imageId ? { ...n, imageUrl: msg.dataUrl } : n,
           );
           this.saveNotesSoon();
         }
@@ -441,6 +443,15 @@ export class ClientRoom extends Store<ClientState> {
       case 'stage':
         this.applyStage(toLocalClock(msg.stage, msg.now));
         break;
+      case 'ink': {
+        // A stroke growing on the live board: draw it now; the saved version comes with the stage.
+        const stage = this.state.stage;
+        const stroke = cleanStroke(msg.stroke);
+        if (stroke && stage.kind === 'board' && stage.itemId === msg.itemId) {
+          this.setState({ stage: { ...stage, strokes: upsertStroke(stage.strokes, stroke) } });
+        }
+        break;
+      }
       case 'asked':
         this.pendingAsks.delete(msg.id);
         break;
@@ -477,9 +488,10 @@ export class ClientRoom extends Store<ClientState> {
       if (have.has(stage.itemId) || this.tombstones.has(stage.itemId)) continue;
       have.add(stage.itemId);
       let imageUrl: string | null = null;
-      if (stage.kind === 'image') {
-        imageUrl = this.images.get(stage.imageId) ?? null;
-        if (!imageUrl) this.requestImage(stage.imageId);
+      const imageId = stageImageId(stage);
+      if (imageId) {
+        imageUrl = this.images.get(imageId) ?? null;
+        if (!imageUrl) this.requestImage(imageId);
       }
       const at = typeof shownAt === 'number' && Number.isFinite(shownAt) ? shownAt : Date.now();
       added.push({ itemId: stage.itemId, firstShownAt: at, stage, imageUrl, signal: null });
@@ -567,7 +579,8 @@ export class ClientRoom extends Store<ClientState> {
     clearTimeout(this.purgeTimer);
     this.purgeTimer = undefined;
     for (const entry of this.pendingRemoval.values()) {
-      if (entry.stage.kind === 'image') this.images.delete(entry.stage.imageId);
+      const imageId = stageImageId(entry.stage);
+      if (imageId) this.images.delete(imageId);
     }
     this.pendingRemoval.clear();
   }
@@ -582,9 +595,10 @@ export class ClientRoom extends Store<ClientState> {
       prev.itemId !== stage.itemId ||
       (prev.kind === 'image' && stage.kind === 'image' && prev.imageId !== stage.imageId);
     let imageUrl: string | null = null;
-    if (stage.kind === 'image') {
-      imageUrl = this.images.get(stage.imageId) ?? null;
-      if (!imageUrl) this.requestImage(stage.imageId);
+    const imageId = stageImageId(stage);
+    if (imageId) {
+      imageUrl = this.images.get(imageId) ?? null;
+      if (!imageUrl) this.requestImage(imageId);
     }
     this.settleAnswer(stage);
     this.setState({
@@ -604,7 +618,7 @@ export class ClientRoom extends Store<ClientState> {
     }
     const prev = notes[i];
     // Keep the old picture until the new one arrives, unless the picture changed.
-    const samePicture = prev.stage.kind === 'image' && stage.kind === 'image' && prev.stage.imageId === stage.imageId;
+    const samePicture = stageImageId(prev.stage) !== null && stageImageId(prev.stage) === stageImageId(stage);
     const next = [...notes];
     next[i] = { ...prev, stage, imageUrl: imageUrl ?? (samePicture ? prev.imageUrl : null) };
     return next;
@@ -642,9 +656,8 @@ export class ClientRoom extends Store<ClientState> {
         };
       });
       for (const n of saved.notes) {
-        if (n.stage.kind === 'image' && n.imageUrl && !this.images.has(n.stage.imageId)) {
-          this.images.set(n.stage.imageId, n.imageUrl);
-        }
+        const imageId = stageImageId(n.stage);
+        if (imageId && n.imageUrl && !this.images.has(imageId)) this.images.set(imageId, n.imageUrl);
       }
       this.setState({
         notes: [...merged, ...fresh.values()],

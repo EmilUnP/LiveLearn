@@ -81,6 +81,8 @@ const paths: Record<string, ReactNode> = {
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
   download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  undo: <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />,
+  board: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
   present: (
     <>
       <rect x="3" y="4" width="18" height="12" rx="2" />

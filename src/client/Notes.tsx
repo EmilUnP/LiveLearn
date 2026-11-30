@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Signal } from '../lib/protocol';
 import { downloadBlob } from '../lib/download';
 import { Icon, Modal, Wordmark } from '../ui';
+import { BoardSvg } from './BoardSvg';
 import type { NoteEntry } from './ClientRoom';
 import { Stage } from './Stage';
 
@@ -14,6 +15,7 @@ export function noteLabel(note: NoteEntry): string {
   const s = note.stage;
   if (s.kind === 'image') return s.caption || 'Picture';
   if (s.kind === 'text') return s.text.trim().split('\n')[0] || 'Note';
+  if (s.kind === 'board') return s.title.trim() || 'Board';
   return s.prompt.trim() || 'Question';
 }
 
@@ -108,6 +110,14 @@ export function Timeline({
             >
               {note.stage.kind === 'image' && note.imageUrl ? (
                 <img src={note.imageUrl} alt="" />
+              ) : note.stage.kind === 'board' ? (
+                <BoardSvg
+                  className="tl-board"
+                  h={note.stage.h}
+                  strokes={note.stage.strokes}
+                  background={note.imageUrl}
+                  aria-hidden="true"
+                />
               ) : (
                 <span className="tl-glyph" aria-hidden="true">
                   <Icon name={note.stage.kind === 'question' ? 'question' : note.stage.kind === 'text' ? 'text' : 'image'} size={18} />
@@ -194,7 +204,7 @@ export function NotesPage({
                   {note.signal === 'ok' && <span className="note-mark ok">You marked: Got it</span>}
                 </p>
                 <div className="glass">
-                  <div className={note.stage.kind === 'image' ? 'glass-frame' : 'note-frame'}>
+                  <div className={note.stage.kind === 'image' || note.stage.kind === 'board' ? 'glass-frame' : 'note-frame'}>
                     <Stage view={note.stage} imageUrl={note.imageUrl} enterKey={note.itemId} mode="history" />
                   </div>
                 </div>

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { BoardSvg } from '../client/BoardSvg';
 import type { Item } from '../lib/protocol';
 import { Icon } from '../ui';
 import { itemLabel, signalCounts, type HostState } from './HostRoom';
 
-const kindName: Record<Item['kind'], string> = { image: 'Picture', text: 'Text', question: 'Question' };
+const kindName: Record<Item['kind'], string> = { image: 'Picture', text: 'Text', question: 'Question', board: 'Board' };
 
 export function Library({
   state,
@@ -62,6 +63,14 @@ export function Library({
               <span className="sheet-thumb" aria-hidden="true">
                 {item.kind === 'image' ? (
                   <img src={item.dataUrl} alt="" />
+                ) : item.kind === 'board' ? (
+                  <BoardSvg
+                    className="thumb-board"
+                    h={item.h}
+                    strokes={item.strokes}
+                    background={item.background?.dataUrl ?? null}
+                    aria-hidden="true"
+                  />
                 ) : (
                   <Icon name={item.kind === 'question' ? 'question' : 'text'} size={20} />
                 )}

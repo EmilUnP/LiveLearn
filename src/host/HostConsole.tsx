@@ -73,7 +73,7 @@ export function HostConsole({
   useWakeLock(state.status !== 'ended');
 
   // Keep any projector window in step with the room.
-  usePresentFeed(state);
+  usePresentFeed(room, state);
   const openPresenter = () => {
     const win = window.open('/present', 'livelearn-present', 'popup,width=1280,height=760');
     if (win) win.focus();
@@ -313,6 +313,10 @@ export function HostConsole({
             <button className="btn" onClick={addText}>
               <Icon name="text" />
               Text
+            </button>
+            <button className="btn" onClick={() => setSelectedId(room.addBoard().id)}>
+              <Icon name="board" />
+              Board
             </button>
             <input
               ref={fileInput}

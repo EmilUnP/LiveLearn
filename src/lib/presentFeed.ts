@@ -2,7 +2,7 @@
 // the same browser on the host's laptop, so they talk over a BroadcastChannel:
 // nothing leaves the computer.
 
-import type { StageView } from './protocol';
+import type { StageView, Stroke } from './protocol';
 
 export const PRESENT_CHANNEL = 'livelearn-present';
 
@@ -30,6 +30,11 @@ export interface PresentState {
 export type ToHost = { t: 'hello' } | { t: 'need'; imageId: string };
 
 /** Host to projector. */
-export type ToPresenter = PresentState | { t: 'image'; imageId: string; dataUrl: string } | { t: 'bye' };
+export type ToPresenter =
+  | PresentState
+  | { t: 'image'; imageId: string; dataUrl: string }
+  /** A stroke growing on the live board while the host draws. */
+  | { t: 'ink'; itemId: string; stroke: Stroke }
+  | { t: 'bye' };
 
 export const presentSupported = () => typeof BroadcastChannel !== 'undefined';

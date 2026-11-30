@@ -7,14 +7,15 @@ import {
   type ToHost,
   type ToPresenter,
 } from '../lib/presentFeed';
-import { buildStage, type HostState } from './HostRoom';
+import { stageImageId } from '../lib/protocol';
+import { buildStage, itemPicture, type HostRoom, type HostState } from './HostRoom';
 
 /**
  * Keeps any open projector window (/present) in step with the room: what is on
  * screen, the join details, and how many are here and have answered. Pictures go
  * over once each; the projector asks again if it missed one.
  */
-export function usePresentFeed(state: HostState): void {
+export function usePresentFeed(room: HostRoom, state: HostState): void {
   const channel = useRef<BroadcastChannel | null>(null);
   const sentImages = useRef(new Set<string>());
   const lastSent = useRef('');
@@ -24,9 +25,9 @@ export function usePresentFeed(state: HostState): void {
   const post = (msg: ToPresenter) => channel.current?.postMessage(msg);
 
   const sendImage = (imageId: string) => {
-    const item = latest.current.items.find((i) => i.kind === 'image' && i.imageId === imageId);
-    if (item?.kind !== 'image') return;
-    post({ t: 'image', imageId, dataUrl: item.dataUrl });
+    const picture = latest.current.items.map(itemPicture).find((p) => p?.imageId === imageId);
+    if (!picture) return;
+    post({ t: 'image', imageId, dataUrl: picture.dataUrl });
     sentImages.current.add(imageId);
   };
 
@@ -34,7 +35,8 @@ export function usePresentFeed(state: HostState): void {
     const s = latest.current;
     const live = s.items.find((i) => i.id === s.liveId) ?? null;
     const stage = buildStage(live, s.answers, null);
-    if (stage.kind === 'image' && !sentImages.current.has(stage.imageId)) sendImage(stage.imageId);
+    const imageId = stageImageId(stage);
+    if (imageId && !sentImages.current.has(imageId)) sendImage(imageId);
     const { code, name, password } = s.config;
     const msg: PresentState = {
       t: 'state',
@@ -79,4 +81,14 @@ export function usePresentFeed(state: HostState): void {
     sendState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
+
+  // Strokes as they are drawn, so the projector shows the pen moving.
+  useEffect(
+    () =>
+      room.onInk((itemId, stroke) => {
+        if (latest.current.liveId === itemId) post({ t: 'ink', itemId, stroke });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [room],
+  );
 }
