@@ -201,7 +201,7 @@ const FAQ: [string, string][] = [
   ['How many people can join?', `Up to ${MAX_PARTICIPANTS} at a time in one room.`],
   [
     'Can I show it on a projector?',
-    'Yes. Press "Present" in your room to open a window for the projector. It shows the live sheet big, with the QR code people can scan to join.',
+    'Yes. Press "Projector view" in your room and drag the window to the projector. It shows the QR code to join until you show something, then the live sheet, big. Your console with names and answers stays on your laptop.',
   ],
   [
     'Where are my lessons stored?',

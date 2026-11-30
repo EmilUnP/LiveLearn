@@ -275,14 +275,10 @@ export function HostConsole({
         <button
           className="btn btn-sm present-open"
           onClick={openPresenter}
-          title="A window for the projector: the live sheet, big, with how to join"
+          title="Opens a window for the projector or TV. It shows the join QR code until you show a sheet, then the live sheet, big. Your console stays private."
         >
           <Icon name="present" size={16} />
-          Present
-        </button>
-        <button className="btn btn-sm" onClick={() => setShowQr(true)}>
-          <Icon name="qr" size={16} />
-          Show QR code
+          Projector view
         </button>
         <button className="btn btn-quiet btn-sm btn-danger" onClick={() => setConfirmEnd(true)}>
           End room
