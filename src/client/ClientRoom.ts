@@ -116,6 +116,16 @@ function touchNotesIndex(code: string, remove = false): void {
   writeJson(NOTES_INDEX_KEY, index);
 }
 
+/**
+ * A countdown's end comes in the host's clock. Phones' clocks can be minutes off,
+ * so move it onto this device's clock using the host time sent with the stage.
+ */
+function toLocalClock(stage: StageView, hostNow: unknown): StageView {
+  if (stage?.kind !== 'question' || !stage.timer || typeof hostNow !== 'number') return stage;
+  const skew = hostNow - Date.now();
+  return { ...stage, timer: { ...stage.timer, endsAt: stage.timer.endsAt - skew } };
+}
+
 const IMAGE_CACHE_SIZE = 30;
 /** At most this many missed sheets are taken in one catch-up. */
 const MAX_MISSED = 40;
@@ -134,6 +144,8 @@ export class ClientRoom extends Store<ClientState> {
   private pendingRemoval = new Map<string, NoteEntry>();
   /** Every sheet id the host has deleted, so saved notes never bring one back. */
   private tombstones = new Set<string>();
+  /** Questions for the host that it has not confirmed yet. */
+  private pendingAsks = new Map<string, Extract<ClientMsg, { t: 'ask' }>>();
   /** The latest answer the host has not confirmed yet. */
   private unconfirmed: { itemId: string; value: AnswerValue } | null = null;
   /** Set on rejoin: the first stage after it decides what happens to an unconfirmed answer. */
@@ -235,6 +247,18 @@ export class ClientRoom extends Store<ClientState> {
     this.unconfirmed = { itemId, value };
     if (connected) this.send({ t: 'answer', itemId, value });
     return true;
+  }
+
+  /**
+   * Sends a question to the host. While offline it waits and goes out after reconnecting;
+   * it is kept until the host confirms it. Returns whether it went out right away.
+   */
+  ask(text: string, anonymous: boolean): boolean {
+    const msg: Extract<ClientMsg, { t: 'ask' }> = { t: 'ask', id: randomId(16), text: text.trim().slice(0, 300), anonymous };
+    this.pendingAsks.set(msg.id, msg);
+    const connected = !!this.conn?.open && this.state.status === 'joined';
+    if (connected) this.send(msg);
+    return connected;
   }
 
   /** Mark a sheet "I'm lost" / "Got it" (or clear it). Kept locally even when offline. */
@@ -390,6 +414,8 @@ export class ClientRoom extends Store<ClientState> {
         }
         // Picture requests sent on the old connection may never have been answered.
         this.requested.clear();
+        // Questions for the host that have not been confirmed yet.
+        for (const ask of this.pendingAsks.values()) this.send(ask);
         this.settleAnswerOnStage = !!this.unconfirmed;
         break;
       case 'reject':
@@ -413,7 +439,10 @@ export class ClientRoom extends Store<ClientState> {
         break;
       }
       case 'stage':
-        this.applyStage(msg.stage);
+        this.applyStage(toLocalClock(msg.stage, msg.now));
+        break;
+      case 'asked':
+        this.pendingAsks.delete(msg.id);
         break;
       case 'replaced':
         this.setState({ status: 'replaced' });

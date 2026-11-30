@@ -23,6 +23,24 @@ interface StageProps {
 
 const LETTERS = 'ABCDEFGHIJ';
 
+/** "0:23" from milliseconds, rounding up so it never shows 0:00 while time is left. */
+const clock = (ms: number) => {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** The current time, ticking a few times a second while `active`. */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
 export function Stage({ view, imageUrl, enterKey, mode, onAnswer, offline = false }: StageProps) {
   return (
     <div className="stage">
@@ -124,7 +142,11 @@ function QuestionStage({
   onAnswer?: (value: AnswerValue) => boolean;
   offline: boolean;
 }) {
-  const interactive = mode === 'participant' && !view.locked && !!onAnswer;
+  const timer = mode !== 'history' && !view.locked ? (view.timer ?? null) : null;
+  const now = useNow(!!timer);
+  const remaining = timer ? Math.max(0, timer.endsAt - now) : null;
+  const timeUp = remaining === 0;
+  const interactive = mode === 'participant' && !view.locked && !timeUp && !!onAnswer;
   const [pending, setPending] = useState<AnswerValue | null>(null);
   const [draft, setDraft] = useState(typeof view.myAnswer === 'string' ? view.myAnswer : '');
 
@@ -140,8 +162,8 @@ function QuestionStage({
 
   // Closed before a held answer got through: stop showing it as chosen.
   useEffect(() => {
-    if (view.locked) setPending(null);
-  }, [view.locked]);
+    if (view.locked || timeUp) setPending(null);
+  }, [view.locked, timeUp]);
 
   const chosen = pending ?? view.myAnswer;
   const results = view.results;
@@ -152,10 +174,11 @@ function QuestionStage({
   };
 
   let hint: string;
-  if (mode === 'preview') hint = view.locked ? 'Answers are closed.' : 'This is what people see.';
-  else if (mode === 'present') hint = view.locked ? 'Answers are closed.' : 'Answer on your phone.';
+  const closed = view.locked || timeUp;
+  if (mode === 'preview') hint = closed ? 'Answers are closed.' : 'This is what people see.';
+  else if (mode === 'present') hint = closed ? 'Answers are closed.' : 'Answer on your phone.';
   else if (mode === 'history') hint = view.myAnswer !== null ? 'Your answer is marked.' : 'You did not answer this one.';
-  else if (view.locked) hint = 'Answers are closed.';
+  else if (closed) hint = timeUp && view.myAnswer === null ? "Time's up. Answers are closed." : 'Answers are closed.';
   else if (offline && pending !== null) hint = "You're offline. Your answer is saved and sends as soon as you're back.";
   else if (offline) hint = "You're offline. You can still answer: it sends as soon as you're back.";
   else if (view.myAnswer !== null) hint = 'Answer sent. You can change it until the host closes answers.';
@@ -164,6 +187,29 @@ function QuestionStage({
   return (
     <div className="stage-question">
       <h2>{view.prompt || 'Your question appears here'}</h2>
+
+      {timer && remaining !== null && (
+        <div
+          className={`q-timer${timeUp ? ' is-up' : remaining <= 10000 ? ' is-low' : ''}`}
+          role="timer"
+          aria-label={timeUp ? "Time's up" : `${Math.ceil(remaining / 1000)} seconds left`}
+        >
+          <span className="q-timer-track" aria-hidden="true">
+            <span
+              className="q-timer-fill"
+              style={{ transform: `scaleX(${timer.totalMs ? Math.min(1, remaining / timer.totalMs) : 0})` }}
+            />
+          </span>
+          <span className="q-timer-text">{timeUp ? "Time's up" : clock(remaining)}</span>
+        </div>
+      )}
+
+      {view.spotlight && (
+        <figure className="spotlight">
+          <figcaption>In the spotlight</figcaption>
+          <blockquote>{view.spotlight}</blockquote>
+        </figure>
+      )}
 
       {view.qtype === 'choice' ? (
         <div className="choices" role="group" aria-label="Answers">

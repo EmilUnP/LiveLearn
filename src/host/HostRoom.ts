@@ -12,6 +12,7 @@ import {
   PROTOCOL_VERSION,
   sendMessage,
   type AnswerValue,
+  type Ask,
   type ClientMsg,
   type HostMsg,
   type ImageItem,
@@ -66,9 +67,13 @@ export interface HostState {
   removedIds: string[];
   /** Every time a sheet went live, oldest first, so people who drop out can catch up. */
   shownLog: ShownEntry[];
+  /** Questions learners sent to the host, oldest first. */
+  asks: Ask[];
 }
 
 const MAX_REMOVED_IDS = 500;
+const MAX_ASKS = 300;
+const MAX_ASKS_PER_PERSON = 30;
 
 interface Link {
   key: string;
@@ -87,6 +92,7 @@ interface Persisted {
   signals?: HostState['signals'];
   removedIds?: string[];
   shownLog?: ShownEntry[];
+  asks?: Ask[];
   participants: Participant[];
 }
 
@@ -154,6 +160,8 @@ export function buildStage(item: Item | null, answers: HostState['answers'], cli
         myAnswer: clientId ? (answers[item.id]?.[clientId] ?? null) : null,
         results: item.showResults ? resultsFor(item, answers) : null,
         correct: item.showResults ? item.correct : null,
+        timer: item.closesAt && !item.locked ? { endsAt: item.closesAt, totalMs: item.timerMs ?? 0 } : null,
+        spotlight: item.qtype === 'open' ? (item.spotlight ?? null) : null,
       };
   }
 }
@@ -201,6 +209,8 @@ export class HostRoom extends Store<HostState> {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private broadcastTimer: ReturnType<typeof setTimeout> | undefined;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
+  /** Question id -> timer that closes its answers. */
+  private closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private lastErrorHint = '';
 
   constructor(config: RoomConfig) {
@@ -216,6 +226,7 @@ export class HostRoom extends Store<HostState> {
       signals: {},
       removedIds: [],
       shownLog: [],
+      asks: [],
     });
   }
 
@@ -237,6 +248,7 @@ export class HostRoom extends Store<HostState> {
           signals: saved.signals ?? {},
           removedIds: saved.removedIds ?? [],
           shownLog: saved.shownLog ?? [],
+          asks: saved.asks ?? [],
           participants: (saved.participants ?? []).map((p) => ({ ...p, online: false })),
         });
       }
@@ -245,6 +257,8 @@ export class HostRoom extends Store<HostState> {
     }
     if (this.destroyed) return;
     this.setState({ loaded: true });
+    // Timers that were running when the page closed: close now, or keep counting.
+    for (const item of this.state.items) if (item.kind === 'question' && item.closesAt) this.scheduleClose(item.id);
     this.openPeer();
     this.heartbeat = setInterval(() => this.reapSilentLinks(), 5000);
   }
@@ -255,6 +269,8 @@ export class HostRoom extends Store<HostState> {
     clearTimeout(this.retryTimer);
     clearTimeout(this.broadcastTimer);
     clearInterval(this.heartbeat);
+    for (const t of this.closeTimers.values()) clearTimeout(t);
+    this.closeTimers.clear();
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       void this.persistNow();
@@ -415,6 +431,9 @@ export class HostRoom extends Store<HostState> {
       case 'signal':
         this.onSignal(link, msg);
         break;
+      case 'ask':
+        this.onAsk(link, msg);
+        break;
       case 'ping':
         this.send(link, { t: 'pong' });
         break;
@@ -473,6 +492,8 @@ export class HostRoom extends Store<HostState> {
     if (!clientId) return;
     const item = this.state.items.find((i) => i.id === msg.itemId);
     if (!item || item.kind !== 'question' || item.locked || this.state.liveId !== item.id) return;
+    // The timer ran out (its close may be a moment late while this tab is in the background).
+    if (item.closesAt && Date.now() > item.closesAt + 1000) return;
 
     let value: AnswerValue;
     if (item.qtype === 'choice') {
@@ -493,6 +514,22 @@ export class HostRoom extends Store<HostState> {
     this.persistSoon();
     if (item.showResults) this.broadcastSoon();
     else this.pushStage(link);
+  }
+
+  /** A learner's question for the host. Resends after a reconnect carry the same id. */
+  private onAsk(link: Link, msg: Extract<ClientMsg, { t: 'ask' }>): void {
+    const clientId = link.clientId;
+    if (!clientId || typeof msg.id !== 'string' || !/^[a-z0-9]{6,40}$/.test(msg.id) || typeof msg.text !== 'string') return;
+    // Already have it (a resend): just confirm again.
+    if (this.state.asks.some((a) => a.id === msg.id)) return this.send(link, { t: 'asked', id: msg.id });
+    const text = msg.text.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim().slice(0, 300);
+    if (!text) return;
+    if (this.state.asks.filter((a) => a.clientId === clientId).length >= MAX_ASKS_PER_PERSON) return;
+    const name = this.state.participants.find((p) => p.clientId === clientId)?.name ?? 'Someone';
+    const ask: Ask = { id: msg.id, clientId, name: msg.anonymous ? null : name, text, at: Date.now(), done: false };
+    this.setState({ asks: [...this.state.asks, ask].slice(-MAX_ASKS) });
+    this.persistSoon();
+    this.send(link, { t: 'asked', id: msg.id });
   }
 
   private onSignal(link: Link, msg: Extract<ClientMsg, { t: 'signal' }>): void {
@@ -536,7 +573,7 @@ export class HostRoom extends Store<HostState> {
     const json = JSON.stringify(stage);
     if (json === link.lastStage) return;
     link.lastStage = json;
-    this.send(link, { t: 'stage', stage });
+    this.send(link, { t: 'stage', stage, now: Date.now() });
   }
 
   private broadcast(): void {
@@ -608,7 +645,9 @@ export class HostRoom extends Store<HostState> {
       id: randomId(),
       createdAt: Date.now(),
       ...(item.kind === 'image' ? { source: item.source === 'screen' ? 'snap' : item.source } : {}),
-      ...(item.kind === 'question' ? { locked: false, showResults: false } : {}),
+      ...(item.kind === 'question'
+        ? { locked: false, showResults: false, closesAt: null, timerMs: null, spotlight: null }
+        : {}),
     } as Item;
     const index = this.state.items.findIndex((i) => i.id === id);
     const items = [...this.state.items];
@@ -685,6 +724,66 @@ export class HostRoom extends Store<HostState> {
     this.broadcast();
   }
 
+  /** Starts a countdown on a question; answers close by themselves at zero. Null stops it. */
+  setTimer(itemId: string, seconds: number | null): void {
+    const item = this.state.items.find((i) => i.id === itemId);
+    if (item?.kind !== 'question') return;
+    if (seconds === null) {
+      this.replaceItem({ ...item, closesAt: null, timerMs: null });
+    } else {
+      const ms = Math.round(seconds * 1000);
+      this.replaceItem({ ...item, locked: false, closesAt: Date.now() + ms, timerMs: ms });
+    }
+    this.scheduleClose(itemId);
+  }
+
+  private scheduleClose(itemId: string): void {
+    clearTimeout(this.closeTimers.get(itemId));
+    this.closeTimers.delete(itemId);
+    const item = this.state.items.find((i) => i.id === itemId);
+    if (item?.kind !== 'question' || !item.closesAt || item.locked) return;
+    const closesAt = item.closesAt;
+    const timer = setTimeout(
+      () => {
+        this.closeTimers.delete(itemId);
+        const now = this.state.items.find((i) => i.id === itemId);
+        if (now?.kind === 'question' && now.closesAt === closesAt) {
+          this.replaceItem({ ...now, locked: true, closesAt: null, timerMs: null });
+        }
+      },
+      Math.max(0, closesAt - Date.now()),
+    );
+    this.closeTimers.set(itemId, timer);
+  }
+
+  /** Shows one open answer to everyone (without the name), or clears it. */
+  setSpotlight(itemId: string, text: string | null): void {
+    const item = this.state.items.find((i) => i.id === itemId);
+    if (item?.kind !== 'question') return;
+    this.replaceItem({ ...item, spotlight: text });
+  }
+
+  /** Marks a learner's question as dealt with, or brings it back. */
+  setAskDone(id: string, done: boolean): void {
+    this.setState({ asks: this.state.asks.map((a) => (a.id === id ? { ...a, done } : a)) });
+    this.persistSoon();
+  }
+
+  /** Puts a learner's question on everyone's screen as a text sheet. Returns the new sheet. */
+  showAsk(id: string): Item | null {
+    const ask = this.state.asks.find((a) => a.id === id);
+    if (!ask) return null;
+    const item: Item = {
+      id: randomId(),
+      kind: 'text',
+      createdAt: Date.now(),
+      text: `${ask.name ? `${ask.name} asks:` : 'A question from the room:'}\n${ask.text}`,
+    };
+    this.setAskDone(id, true);
+    this.addItem(item, true);
+    return item;
+  }
+
   clearAnswers(id: string): void {
     const answers = { ...this.state.answers };
     delete answers[id];
@@ -708,8 +807,8 @@ export class HostRoom extends Store<HostState> {
 
   private async persistNow(): Promise<void> {
     this.saveTimer = undefined;
-    const { items, liveId, answers, signals, removedIds, shownLog, participants, config } = this.state;
-    const data: Persisted = { items, liveId, answers, signals, removedIds, shownLog, participants };
+    const { items, liveId, answers, signals, removedIds, shownLog, asks, participants, config } = this.state;
+    const data: Persisted = { items, liveId, answers, signals, removedIds, shownLog, asks, participants };
     try {
       await idbSet(dataKey(config.code), data);
     } catch (err) {

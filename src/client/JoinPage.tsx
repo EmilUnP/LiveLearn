@@ -230,6 +230,7 @@ function LiveRoom({
   const liveId = 'itemId' in state.stage ? state.stage.itemId : null;
   const viewing = viewingId && viewingId !== liveId ? state.notes.find((n) => n.itemId === viewingId) : undefined;
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   // Back after a drop: say what was caught up, and offer to look at it.
   const catchUp = state.catchUp;
@@ -357,6 +358,10 @@ function LiveRoom({
         <h1>{roomName}</h1>
         {live ? <span className="pill pill-ok">Connected</span> : <span className="pill pill-warn">Reconnecting</span>}
         <span className="who">{state.name}</span>
+        <button className="btn btn-sm ask-open" onClick={() => setAsking(true)}>
+          <Icon name="question" size={15} />
+          Ask
+        </button>
         <button className="btn btn-quiet btn-sm" onClick={() => setConfirmLeave(true)}>
           Leave
         </button>
@@ -418,6 +423,16 @@ function LiveRoom({
           </button>
         </div>
       </footer>
+      {asking && (
+        <AskModal
+          onClose={() => setAsking(false)}
+          onSend={(text, anonymous) => {
+            const sent = room.ask(text, anonymous);
+            setAsking(false);
+            notify(sent ? 'Question sent to the host' : "Saved. It sends as soon as you're back online.");
+          }}
+        />
+      )}
       {confirmLeave && (
         <Modal onClose={() => setConfirmLeave(false)} labelledBy="leave-title">
           <h2 id="leave-title">Leave this room?</h2>
@@ -442,5 +457,55 @@ function LiveRoom({
       )}
       {toast}
     </div>
+  );
+}
+
+/** "Ask the teacher": a short question for the host, anonymous unless they untick it. */
+function AskModal({ onSend, onClose }: { onSend: (text: string, anonymous: boolean) => void; onClose: () => void }) {
+  const [text, setText] = useState('');
+  const [anonymous, setAnonymous] = useState(true);
+
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const t = text.trim();
+    if (t) onSend(t, anonymous);
+  };
+
+  return (
+    <Modal onClose={onClose} labelledBy="ask-title">
+      <form className="ask-form" onSubmit={send}>
+        <h2 id="ask-title">Ask the teacher</h2>
+        <label className="sr-only" htmlFor="ask-text">
+          Your question
+        </label>
+        <textarea
+          id="ask-text"
+          className="textarea"
+          rows={3}
+          maxLength={300}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="What would you like to ask?"
+          enterKeyHint="send"
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }}
+        />
+        <label className="check">
+          <input type="checkbox" checked={anonymous} onChange={(e) => setAnonymous(e.target.checked)} />
+          Send without my name
+        </label>
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
+            Send question
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

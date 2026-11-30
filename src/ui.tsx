@@ -129,7 +129,9 @@ export function Modal({
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>('button, input, [tabindex]')?.focus();
+    // A text box comes first in this list so a form opens ready to type.
+    const first = ref.current?.querySelector<HTMLElement>('textarea') ?? ref.current?.querySelector<HTMLElement>('button, input, [tabindex]');
+    first?.focus();
     return () => {
       window.removeEventListener('keydown', onKey);
       prev?.focus?.();

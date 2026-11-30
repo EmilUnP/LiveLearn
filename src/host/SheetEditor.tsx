@@ -13,6 +13,11 @@ import {
 } from './HostRoom';
 
 const LETTERS = 'ABCDEFGH';
+const TIMER_CHOICES: [string, number][] = [
+  ['30 s', 30],
+  ['1 min', 60],
+  ['2 min', 120],
+];
 
 export function SheetEditor({
   room,
@@ -279,13 +284,36 @@ function QuestionFields({
           Show results to everyone
         </label>
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={() => update({ locked: !item.locked })}>
+        <button
+          className="btn btn-sm"
+          onClick={() => update(item.locked ? { locked: false } : { locked: true, closesAt: null, timerMs: null })}
+        >
           {item.locked ? 'Reopen answers' : 'Close answers'}
         </button>
         {results.total > 0 && (
           <button className="btn btn-quiet btn-sm btn-danger" onClick={() => room.clearAnswers(item.id)}>
             Clear answers
           </button>
+        )}
+      </div>
+
+      <div className="editor-row timer-row">
+        <span className="field-label">Timer</span>
+        {live ? (
+          <>
+            {TIMER_CHOICES.map(([label, seconds]) => (
+              <button key={seconds} className="btn btn-sm" onClick={() => room.setTimer(item.id, seconds)}>
+                {label}
+              </button>
+            ))}
+            {item.closesAt && !item.locked && (
+              <button className="btn btn-quiet btn-sm" onClick={() => room.setTimer(item.id, null)}>
+                Stop timer
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="muted">Show the question first, then start a countdown. Answers close at zero.</span>
         )}
       </div>
 
@@ -327,16 +355,30 @@ function QuestionFields({
           })}
         {item.qtype === 'open' &&
           (results.total ? (
-            <ul className="answer-list">
-              {Object.entries(byClient)
-                .filter(([, v]) => typeof v === 'string')
-                .map(([cid, v]) => (
-                  <li key={cid}>
-                    <span>{nameOf(cid)}</span>
-                    {v}
-                  </li>
-                ))}
-            </ul>
+            <>
+              <ul className="answer-list">
+                {Object.entries(byClient)
+                  .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                  .map(([cid, v]) => {
+                    const spotlit = item.spotlight === v;
+                    return (
+                      <li key={cid} className={spotlit ? 'is-spotlit' : undefined}>
+                        <span>{nameOf(cid)}</span>
+                        {v}
+                        <button
+                          type="button"
+                          className="btn btn-quiet btn-sm answer-spot"
+                          aria-pressed={spotlit}
+                          onClick={() => room.setSpotlight(item.id, spotlit ? null : v)}
+                        >
+                          {spotlit ? 'Remove from spotlight' : 'Spotlight'}
+                        </button>
+                      </li>
+                    );
+                  })}
+              </ul>
+              <p className="field-hint">Spotlight shows one answer to everyone, without the name.</p>
+            </>
           ) : (
             <p className="muted">{live ? 'Waiting for answers…' : 'Show this question to start collecting answers.'}</p>
           ))}

@@ -12,7 +12,7 @@ import { Library } from './Library';
 import { downloadResults, hasResults } from './results';
 import { ScreenBar, useScreenShare } from './ScreenBar';
 import { SheetEditor } from './SheetEditor';
-import { InvitePanel, PeoplePanel, QrModal } from './SidePanel';
+import { AsksPanel, InvitePanel, PeoplePanel, QrModal } from './SidePanel';
 import { usePresentFeed } from './usePresentFeed';
 
 const AUTO_SHOW_KEY = 'livelearn.autoShow';
@@ -54,12 +54,16 @@ export function HostConsole({
     return () => room.destroy();
   }, [room]);
 
-  // "Lost" marks on the live sheet also show in the tab title, so you can see
-  // them while presenting from another window.
+  // "Lost" marks on the live sheet and new questions also show in the tab title,
+  // so you can see them while presenting from another window.
   const liveLost = state.liveId ? signalCounts(state.signals, state.liveId).lost : 0;
+  const newAsks = state.asks.filter((a) => !a.done).length;
   useEffect(() => {
-    document.title = `${liveLost ? `(${liveLost} lost) ` : ''}${config.name} (host) | ${APP_NAME}`;
-  }, [config.name, liveLost]);
+    const notes = [newAsks && `${newAsks} ${newAsks === 1 ? 'question' : 'questions'}`, liveLost && `${liveLost} lost`]
+      .filter(Boolean)
+      .join(', ');
+    document.title = `${notes ? `(${notes}) ` : ''}${config.name} (host) | ${APP_NAME}`;
+  }, [config.name, liveLost, newAsks]);
 
   useEffect(() => {
     if (state.status === 'ended') onEnded();
@@ -248,6 +252,18 @@ export function HostConsole({
           {statusPill}
         </div>
         <span className="spacer" />
+        {newAsks > 0 && (
+          <a
+            className="pill pill-ask"
+            href="#asks"
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById('asks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          >
+            {newAsks} new {newAsks === 1 ? 'question' : 'questions'}
+          </a>
+        )}
         {liveLost > 0 && (
           <span className="pill pill-lost" title="Anonymous marks on the sheet everyone sees now">
             {liveLost} lost on the live sheet
@@ -344,6 +360,7 @@ export function HostConsole({
         </main>
 
         <aside className="console-col console-right" aria-label="Room">
+          <AsksPanel room={room} state={state} onShown={setSelectedId} />
           <InvitePanel state={state} notify={notify} onShowQr={() => setShowQr(true)} />
           <PeoplePanel room={room} state={state} />
           <section className="results-panel" aria-labelledby="results-title">

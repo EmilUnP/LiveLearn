@@ -43,9 +43,26 @@ export interface QuestionItem {
   correct: number | null;
   showResults: boolean;
   locked: boolean;
+  /** Answers close by themselves at this time (host clock). */
+  closesAt?: number | null;
+  /** Length of the running timer, for the countdown bar. */
+  timerMs?: number | null;
+  /** An open answer the host shows to everyone, without the name. */
+  spotlight?: string | null;
 }
 
 export type Item = ImageItem | TextItem | QuestionItem;
+
+/** A question a learner sent to the host. */
+export interface Ask {
+  id: string;
+  clientId: string;
+  /** Null when sent anonymously. */
+  name: string | null;
+  text: string;
+  at: number;
+  done: boolean;
+}
 
 export interface QuestionResults {
   total: number;
@@ -74,6 +91,9 @@ export type StageView =
       myAnswer: AnswerValue | null;
       results: QuestionResults | null;
       correct: number | null;
+      /** Countdown. endsAt is in the receiving device's clock once it arrives. */
+      timer?: { endsAt: number; totalMs: number } | null;
+      spotlight?: string | null;
     };
 
 export type ClientMsg =
@@ -81,6 +101,8 @@ export type ClientMsg =
   | { t: 'answer'; itemId: string; value: AnswerValue }
   | { t: 'need'; imageId: string }
   | { t: 'signal'; itemId: string; value: Signal | null }
+  /** A question for the host. `id` lets a resend after reconnecting count once. */
+  | { t: 'ask'; id: string; text: string; anonymous: boolean }
   | { t: 'ping' };
 
 export type RejectReason = 'password' | 'full' | 'version' | 'name';
@@ -89,7 +111,10 @@ export type HostMsg =
   | { t: 'welcome'; roomName: string; name: string }
   | { t: 'reject'; reason: RejectReason }
   | { t: 'image'; imageId: string; dataUrl: string }
-  | { t: 'stage'; stage: StageView }
+  /** `now` is the host's clock when sent, so phones can line up a countdown. */
+  | { t: 'stage'; stage: StageView; now?: number }
+  /** The host got this question. */
+  | { t: 'asked'; id: string }
   | { t: 'replaced' }
   | { t: 'ended' }
   | { t: 'pong' }

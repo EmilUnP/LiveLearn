@@ -35,7 +35,9 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 export function hasResults(state: HostState): boolean {
   const ids = new Set(state.items.map((i) => i.id));
   return (
-    state.shownLog.some((e) => ids.has(e.itemId)) || Object.values(state.answers).some((a) => Object.keys(a).length > 0)
+    state.shownLog.some((e) => ids.has(e.itemId)) ||
+    Object.values(state.answers).some((a) => Object.keys(a).length > 0) ||
+    state.asks.length > 0
   );
 }
 
@@ -86,6 +88,13 @@ export function resultsCsv(state: HostState): string {
     const { lost, ok } = signalCounts(state.signals, item.id);
     const answered = item.kind === 'question' ? Object.keys(state.answers[item.id] ?? {}).length : '';
     rows.push([itemLabel(item) || 'Untitled', clock(firstShown.get(item.id) ?? 0), answered, lost, ok]);
+  }
+
+  // Questions learners sent during the lesson.
+  if (state.asks.length) {
+    rows.push([]);
+    rows.push(['Questions from the room', 'From', 'Time']);
+    for (const ask of state.asks) rows.push([ask.text, ask.name ?? 'Anonymous', clock(ask.at)]);
   }
 
   return rows.map((r) => r.map((v) => cell(v, sep)).join(sep)).join('\r\n');

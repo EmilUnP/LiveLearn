@@ -1971,7 +1971,7 @@ kbd {
   .live .live-bar .who {
     display: none;
   }
-  .live .live-bar > .btn {
+  .live .live-bar > .ask-open {
     margin-left: auto;
   }
   .live > .toast {
@@ -2109,6 +2109,136 @@ kbd {
 }
 .toast-action:hover {
   background: rgb(255 255 255 / 0.28);
+}
+
+/* Question countdown. Sized in the question's em, so it scales with the glass. */
+.q-timer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75em;
+}
+.q-timer-track {
+  height: 0.5em;
+  border-radius: 999px;
+  background: var(--line-2);
+  overflow: hidden;
+}
+.q-timer-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transform-origin: left center;
+  transition: transform 0.25s linear;
+}
+.q-timer-text {
+  min-width: 3.2em;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 1.125em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.q-timer.is-low .q-timer-fill {
+  background: var(--amber);
+}
+.q-timer.is-low .q-timer-text {
+  color: var(--amber);
+}
+.q-timer.is-up .q-timer-text {
+  color: var(--red-ink);
+  font-family: var(--font);
+}
+
+/* Learner: the "Ask the teacher" form. */
+.ask-form {
+  display: grid;
+  gap: 14px;
+}
+
+/* Host: questions learners sent. */
+.pill-ask {
+  background: var(--blue);
+  color: #fff;
+  text-decoration: none;
+}
+.pill-ask::before {
+  background: #fff;
+}
+.asks {
+  display: grid;
+  gap: 8px;
+}
+.ask-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.ask-list li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--blue);
+  border-radius: var(--r-control);
+  background: var(--glass);
+}
+.ask-list.is-done li {
+  border-left-color: var(--line);
+  opacity: 0.75;
+}
+.ask-text {
+  font-weight: 600;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ask-meta {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+/* Host: open answers, with a Spotlight button each. */
+.answer-list li.is-spotlit {
+  border-color: var(--blue);
+  background: var(--blue-wash);
+}
+.answer-spot {
+  display: flex;
+  margin: 4px 0 -4px -10px;
+}
+.timer-row .field-label {
+  margin-right: 4px;
+}
+
+/* An open answer the host put in the spotlight. */
+.spotlight {
+  margin: 0;
+  padding: 0.75em 1em;
+  border-left: 0.3em solid var(--blue);
+  border-radius: 0.5em;
+  background: var(--blue-wash);
+}
+.spotlight figcaption {
+  font-size: 0.8125em;
+  font-weight: 700;
+  color: var(--blue-ink);
+}
+.spotlight blockquote {
+  margin: 0.25em 0 0;
+  font-size: 1.25em;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* ------------------------------------------------------- learner phone polish */
