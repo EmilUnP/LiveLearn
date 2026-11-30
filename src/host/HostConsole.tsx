@@ -12,7 +12,9 @@ import { Library } from './Library';
 import { downloadResults, hasResults } from './results';
 import { ScreenBar, useScreenShare } from './ScreenBar';
 import { SheetEditor } from './SheetEditor';
-import { AsksPanel, InvitePanel, PeoplePanel, QrModal } from './SidePanel';
+import { formatCode } from '../lib/ids';
+import { LivePanel, type LiveTab } from './LivePanel';
+import { InviteDialog } from './SidePanel';
 import { usePresentFeed } from './usePresentFeed';
 
 const AUTO_SHOW_KEY = 'livelearn.autoShow';
@@ -35,7 +37,13 @@ export function HostConsole({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [autoShow, setAutoShowState] = useState(() => readJson<boolean>(AUTO_SHOW_KEY) ?? true);
   const [dragging, setDragging] = useState(false);
-  const [showQr, setShowQr] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
+  const [liveTab, setLiveTab] = useState<LiveTab>('people');
+  const openLiveTab = (tab: LiveTab) => {
+    setLiveTab(tab);
+    // On narrow screens the panel sits below the editor: bring it into view.
+    document.getElementById('live-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
   const [confirmEnd, setConfirmEnd] = useState(startingNew);
   const keepRoom = () => {
     setConfirmEnd(false);
@@ -253,25 +261,24 @@ export function HostConsole({
         </div>
         <span className="spacer" />
         {newAsks > 0 && (
-          <a
-            className="pill pill-ask"
-            href="#asks"
-            onClick={(e) => {
-              e.preventDefault();
-              document.getElementById('asks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }}
-          >
+          <button type="button" className="pill pill-ask pill-button" onClick={() => openLiveTab('questions')}>
             {newAsks} new {newAsks === 1 ? 'question' : 'questions'}
-          </a>
+          </button>
         )}
         {liveLost > 0 && (
-          <span className="pill pill-lost" title="Anonymous marks on the sheet everyone sees now">
-            {liveLost} lost on the live sheet
+          <span className="pill pill-lost" title={`${liveLost} anonymous "I'm lost" marks on the sheet everyone sees now`}>
+            {liveLost} lost
           </span>
         )}
-        <span className="console-count">
-          {online} {online === 1 ? 'person' : 'people'} here
-        </span>
+        <button
+          className="btn btn-sm invite-chip"
+          onClick={() => setShowInvite(true)}
+          title="Invite people: link, password and QR code"
+          aria-label={`Invite people to room ${config.code.split('').join(' ')}`}
+        >
+          <Icon name="qr" size={16} />
+          <span className="code">{formatCode(config.code)}</span>
+        </button>
         <button
           className="btn btn-sm present-open"
           onClick={openPresenter}
@@ -352,29 +359,24 @@ export function HostConsole({
               onPicture={() => fileInput.current?.click()}
               onScreen={() => void share.start()}
               onQuestion={addQuestion}
-              onShowQr={() => setShowQr(true)}
+              onShowQr={() => setShowInvite(true)}
               onSample={addSampleQuestion}
               screenSupported={share.supported}
             />
           )}
         </main>
 
-        <aside className="console-col console-right" aria-label="Room">
-          <AsksPanel room={room} state={state} onShown={setSelectedId} />
-          <InvitePanel state={state} notify={notify} onShowQr={() => setShowQr(true)} />
-          <PeoplePanel room={room} state={state} />
-          <section className="results-panel" aria-labelledby="results-title">
-            <h2 id="results-title" className="section-title">
-              Results
-            </h2>
-            <p className="muted">Every answer and "I'm lost" mark, as a spreadsheet to keep.</p>
-            <div>
-              <button className="btn btn-sm" disabled={!hasResults(state)} onClick={saveResults}>
-                <Icon name="download" size={16} />
-                Download results
-              </button>
-            </div>
-          </section>
+        <aside className="console-col console-right" aria-label="The room, live" id="live-panel">
+          <LivePanel
+            room={room}
+            state={state}
+            tab={liveTab}
+            onTab={setLiveTab}
+            onShowSheet={setSelectedId}
+            onInvite={() => setShowInvite(true)}
+            onDownload={saveResults}
+            canDownload={hasResults(state)}
+          />
         </aside>
       </div>
 
@@ -383,7 +385,7 @@ export function HostConsole({
           <p>{autoShow ? 'Drop to show it to everyone' : 'Drop to add it to your sheets'}</p>
         </div>
       )}
-      {showQr && <QrModal state={state} onClose={() => setShowQr(false)} />}
+      {showInvite && <InviteDialog state={state} notify={notify} onClose={() => setShowInvite(false)} />}
       {confirmEnd && (
         <Modal onClose={keepRoom} labelledBy="end-title">
           <h2 id="end-title">{startingNew ? 'Start a new room?' : 'End this room?'}</h2>

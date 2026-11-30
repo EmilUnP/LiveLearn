@@ -664,7 +664,8 @@ img {
 .console-body {
   display: grid;
   /* The side panels grow a little on big screens instead of leaving the middle to stretch. */
-  grid-template-columns: clamp(272px, 18vw, 360px) minmax(0, 1fr) clamp(264px, 17vw, 340px);
+  /* The right side is the live view of the room, so it gets a little more room than the sheet list. */
+  grid-template-columns: clamp(272px, 18vw, 360px) minmax(0, 1fr) clamp(296px, 21vw, 400px);
   min-height: 0;
 }
 .console-col {
@@ -1561,6 +1562,8 @@ kbd {
   }
   .console-body {
     overflow: auto;
+    /* Rows as tall as their content; otherwise the editor spills over the room panel below it. */
+    grid-auto-rows: max-content;
   }
   .console-col {
     overflow: visible;
@@ -2734,4 +2737,365 @@ button {
     top: 50%;
     transform: translateY(-50%);
   }
+}
+
+/* ---------------------------------------------------- live room panel (host) */
+
+.live-panel {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+/* What everyone sees right now, and how it is going. */
+.now-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-stage);
+  background: var(--glass);
+}
+.now-card.is-empty {
+  background: transparent;
+  border-style: dashed;
+}
+.now-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 700;
+}
+.now-name {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.now-answers {
+  display: grid;
+  gap: 6px;
+}
+.now-count {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+}
+.now-count strong {
+  font-size: var(--t-xl);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.now-count .pill {
+  align-self: center;
+}
+.now-waiting {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+.now-waiting.is-done {
+  color: var(--green);
+  font-weight: 700;
+}
+.now-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.now-marks .muted {
+  font-size: var(--t-xs);
+}
+
+/* Tabs: People, Activity, Questions. They stay on top while the list scrolls. */
+.live-tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 -16px;
+  padding: 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.live-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--ink-2);
+  font-weight: 700;
+  font-size: var(--t-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.live-tab:hover {
+  color: var(--ink);
+}
+.live-tab[aria-selected='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--blue);
+}
+.tab-badge {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--line-2);
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tab-badge.is-alert {
+  background: var(--blue);
+  color: #fff;
+}
+.live-tabpanel {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.live-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 6px 0;
+  color: var(--ink-3);
+  font-size: var(--t-sm);
+}
+
+/* People */
+.person-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+}
+.person-list li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: var(--t-sm);
+}
+.person-list li:last-child {
+  border-bottom: 0;
+}
+.person-list .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.person-list .is-offline {
+  color: var(--ink-3);
+}
+.person-list .is-offline .dot {
+  background: var(--line);
+}
+.person-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.person-status {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.person-status.is-done {
+  color: var(--green);
+}
+.person-status.is-wait {
+  color: var(--amber);
+}
+.person-status.is-here,
+.person-status.is-off {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+/* Activity feed */
+.activity {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+}
+.act {
+  display: grid;
+  grid-template-columns: 4.6em minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 6px 6px 2px;
+  border-radius: 6px;
+  font-size: var(--t-sm);
+}
+.act time {
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.act-text {
+  min-width: 0;
+  word-break: break-word;
+}
+.act-leave .act-text {
+  color: var(--ink-3);
+}
+.act-lost .act-text {
+  color: var(--amber);
+  font-weight: 700;
+}
+.act-ok .act-text {
+  color: var(--green);
+  font-weight: 600;
+}
+.act-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--blue-ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+.act-link:hover {
+  text-decoration: underline;
+}
+/* Your own "You showed …" lines divide the feed into what happened during each sheet. */
+.act-shown {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding-top: 8px;
+}
+.act-shown .act-text {
+  color: var(--ink-2);
+  font-weight: 700;
+}
+.act.is-new {
+  animation: act-arrive 1.6s ease-out;
+}
+@keyframes act-arrive {
+  from {
+    background: var(--blue-wash);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+.live-footer {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.live-footer .muted {
+  font-size: var(--t-xs);
+  padding-left: 6px;
+}
+
+/* Header: room code that opens the invite dialog; question pill that opens the Questions tab. */
+.invite-chip .code {
+  letter-spacing: 0.08em;
+}
+.pill-button {
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--t-xs);
+  font-weight: 700;
+}
+
+/* Invite dialog: QR on one side, code, link, password and copy buttons on the other. */
+.invite-dialog {
+  max-width: 680px;
+}
+.invite-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.invite-qr {
+  display: grid;
+  gap: 10px;
+}
+.invite-qr img {
+  width: 100%;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-control);
+  image-rendering: pixelated;
+}
+.invite-qr .check {
+  font-size: var(--t-sm);
+}
+.invite-details {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.invite-details .invite-code {
+  font-size: var(--t-3xl);
+}
+.invite-link {
+  color: var(--ink-2);
+  word-break: break-all;
+}
+@media (max-width: 600px) {
+  .invite-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .invite-qr {
+    max-width: 280px;
+    justify-self: center;
+  }
+}
+@media (max-width: 1180px) {
+  /* Below the editor the panel is full width: no negative margins to fight. */
+  .live-tabs {
+    top: 0;
+  }
+}
+
+/* The room bar never makes the page wider than the window: it wraps onto a second line instead. */
+.console {
+  grid-template-columns: minmax(0, 1fr);
+}
+.console-bar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* Sheet list: "1 answer", "2 lost" wrap as whole labels, never mid-label. */
+.sheet-meta {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 0;
+}
+.sheet-meta > span {
+  white-space: nowrap;
 }

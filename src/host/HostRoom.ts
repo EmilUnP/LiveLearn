@@ -72,7 +72,26 @@ export interface HostState {
   shownLog: ShownEntry[];
   /** Questions learners sent to the host, oldest first. */
   asks: Ask[];
+  /** What is happening in the room, oldest first. Kept in memory only. */
+  activity: ActivityEvent[];
 }
+
+export type ActivityKind = 'join' | 'back' | 'leave' | 'answer' | 'change' | 'lost' | 'ok' | 'ask' | 'shown';
+
+export interface ActivityEvent {
+  id: number;
+  at: number;
+  kind: ActivityKind;
+  /** Who did it. Never set for "lost" / "got it" (learners are told those are anonymous); null for an anonymous question. */
+  name?: string | null;
+  itemId?: string;
+  /** Short extra text: the answer given, or the start of a question. */
+  detail?: string;
+}
+
+const MAX_ACTIVITY = 200;
+const LETTERS = 'ABCDEFGHIJ';
+const shorten = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const MAX_REMOVED_IDS = 500;
 const MAX_ASKS = 300;
@@ -249,7 +268,20 @@ export class HostRoom extends Store<HostState> {
       removedIds: [],
       shownLog: [],
       asks: [],
+      activity: [],
     });
+  }
+
+  private activitySeq = 0;
+
+  /** Adds a line to the live activity feed in the host's side panel. */
+  private log(event: Omit<ActivityEvent, 'id' | 'at'>): void {
+    const entry: ActivityEvent = { ...event, id: ++this.activitySeq, at: Date.now() };
+    this.setState({ activity: [...this.state.activity, entry].slice(-MAX_ACTIVITY) });
+  }
+
+  private nameOf(clientId: string): string {
+    return this.state.participants.find((p) => p.clientId === clientId)?.name ?? 'Someone';
   }
 
   /** Sends to everyone who has joined (not to connections still at the password step). */
@@ -407,6 +439,7 @@ export class HostRoom extends Store<HostState> {
       ),
     });
     this.persistSoon();
+    this.log({ kind: 'leave', name: this.nameOf(clientId) });
   }
 
   /** Sheets that went live since `since`, minus the live one and deleted ones, oldest first. */
@@ -500,6 +533,9 @@ export class HostRoom extends Store<HostState> {
         : [...this.state.participants, participant],
     });
     this.persistSoon();
+    // A second tab of someone already here is not news.
+    if (!existing) this.log({ kind: 'join', name });
+    else if (!existing.online) this.log({ kind: 'back', name });
     this.send(link, { t: 'welcome', roomName: this.state.config.name, name });
     if (this.state.removedIds.length) this.send(link, { t: 'removed', itemIds: this.state.removedIds });
     if (awaySince !== undefined) {
@@ -527,6 +563,7 @@ export class HostRoom extends Store<HostState> {
       if (!value) return;
     }
 
+    const previous = this.state.answers[item.id]?.[clientId];
     this.setState({
       answers: {
         ...this.state.answers,
@@ -536,6 +573,14 @@ export class HostRoom extends Store<HostState> {
     this.persistSoon();
     if (item.showResults) this.broadcastSoon();
     else this.pushStage(link);
+    if (previous !== value) {
+      this.log({
+        kind: previous === undefined ? 'answer' : 'change',
+        name: this.nameOf(clientId),
+        itemId: item.id,
+        detail: typeof value === 'number' ? LETTERS[value] : shorten(value),
+      });
+    }
   }
 
   /** A learner's question for the host. Resends after a reconnect carry the same id. */
@@ -552,6 +597,7 @@ export class HostRoom extends Store<HostState> {
     this.setState({ asks: [...this.state.asks, ask].slice(-MAX_ASKS) });
     this.persistSoon();
     this.send(link, { t: 'asked', id: msg.id });
+    this.log({ kind: 'ask', name: ask.name, detail: shorten(text) });
   }
 
   private onSignal(link: Link, msg: Extract<ClientMsg, { t: 'signal' }>): void {
@@ -559,11 +605,14 @@ export class HostRoom extends Store<HostState> {
     if (!clientId || typeof msg.itemId !== 'string') return;
     if (!this.state.items.some((i) => i.id === msg.itemId)) return;
     if (msg.value !== null && msg.value !== 'lost' && msg.value !== 'ok') return;
+    const previous = this.state.signals[msg.itemId]?.[clientId];
     const forItem = { ...this.state.signals[msg.itemId] };
     if (msg.value) forItem[clientId] = msg.value;
     else delete forItem[clientId];
     this.setState({ signals: { ...this.state.signals, [msg.itemId]: forItem } });
     this.persistSoon();
+    // Phones re-send their marks after reconnecting: only a real change is news. No name: it is anonymous.
+    if (msg.value && msg.value !== previous) this.log({ kind: msg.value, itemId: msg.itemId });
   }
 
   private onNeedImage(link: Link, imageId: unknown): void {
@@ -737,13 +786,14 @@ export class HostRoom extends Store<HostState> {
   }
 
   setLive(id: string | null): void {
-    const shownLog =
-      id && id !== this.state.liveId
-        ? [...this.state.shownLog, { itemId: id, at: Date.now() }].slice(-MAX_SHOWN_LOG)
-        : this.state.shownLog;
+    const changed = !!id && id !== this.state.liveId;
+    const shownLog = changed
+      ? [...this.state.shownLog, { itemId: id, at: Date.now() }].slice(-MAX_SHOWN_LOG)
+      : this.state.shownLog;
     this.setState({ liveId: id, shownLog });
     this.persistSoon();
     this.broadcast();
+    if (changed) this.log({ kind: 'shown', itemId: id });
   }
 
   // -------------------------------------------------------------- whiteboard
