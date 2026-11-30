@@ -81,6 +81,12 @@ const paths: Record<string, ReactNode> = {
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
   download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  present: (
+    <>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M12 16v4M8 20h8M10.5 7.5v5l4-2.5z" />
+    </>
+  ),
   zoomIn: (
     <>
       <circle cx="11" cy="11" r="6.5" />

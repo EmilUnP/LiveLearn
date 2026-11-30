@@ -1,25 +1,25 @@
 import { Analytics } from '@vercel/analytics/react';
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { Home } from './Home';
-import { APP_NAME } from './lib/config';
 import { normalizeCode } from './lib/ids';
 import { usePathname } from './router';
 
 // Each side loads only its own code: a learner's phone never downloads the host
 // console, and the home page needs neither.
 const HostPage = lazy(() => import('./host/HostPage').then((m) => ({ default: m.HostPage })));
+const PresentPage = lazy(() => import('./host/PresentPage').then((m) => ({ default: m.PresentPage })));
 const JoinPage = lazy(() => import('./client/JoinPage').then((m) => ({ default: m.JoinPage })));
+const PrivacyPage = lazy(() => import('./PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
 
 export function App() {
-  const path = usePathname();
-  const roomMatch = path.match(/^\/r\/([A-Za-z0-9-]+)\/?$/);
+  const path = usePathname().replace(/(.)\/$/, '$1');
+  const roomMatch = path.match(/^\/r\/([A-Za-z0-9-]+)$/);
 
-  useEffect(() => {
-    if (!roomMatch && path !== '/host') document.title = APP_NAME;
-  }, [path, roomMatch]);
-
+  // Each page sets its own title.
   let page = <Home />;
-  if (path === '/host' || path === '/host/') page = <HostPage />;
+  if (path === '/host') page = <HostPage />;
+  else if (path === '/present') page = <PresentPage />;
+  else if (path === '/privacy') page = <PrivacyPage />;
   else if (roomMatch) page = <JoinPage key={roomMatch[1]} code={normalizeCode(roomMatch[1])} />;
 
   return (
@@ -28,8 +28,9 @@ export function App() {
       <Analytics
         beforeSend={(event) => ({
           ...event,
-          // Room codes are the join secret; count the page without storing them.
-          url: event.url.replace(/\/r\/[^/?#]+/g, '/r/[code]'),
+          // Count the page without the room code, and never send what follows "#":
+          // shared join links carry the room password there (#k=...).
+          url: event.url.replace(/#.*$/, '').replace(/\/r\/[^/?#]+/g, '/r/[code]'),
         })}
       />
     </>

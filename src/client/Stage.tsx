@@ -5,8 +5,11 @@ import { useEffect, useState } from 'react';
 import type { AnswerValue, StageView } from '../lib/protocol';
 import { Icon } from '../ui';
 
-/** participant: live and interactive. history: a sheet seen earlier, read-only. preview: the host's view. */
-type Mode = 'participant' | 'history' | 'preview';
+/**
+ * participant: live and interactive. history: a sheet seen earlier, read-only.
+ * preview: the host's view. present: the projector, read-only and big.
+ */
+type Mode = 'participant' | 'history' | 'preview' | 'present';
 
 interface StageProps {
   view: StageView;
@@ -79,7 +82,7 @@ function ImageStage({
       </div>
     );
   }
-  const canZoom = mode !== 'preview';
+  const canZoom = mode === 'participant' || mode === 'history';
   return (
     <div
       className={`stage-image${zoomed ? ' is-zoomed' : ''}`}
@@ -150,6 +153,7 @@ function QuestionStage({
 
   let hint: string;
   if (mode === 'preview') hint = view.locked ? 'Answers are closed.' : 'This is what people see.';
+  else if (mode === 'present') hint = view.locked ? 'Answers are closed.' : 'Answer on your phone.';
   else if (mode === 'history') hint = view.myAnswer !== null ? 'Your answer is marked.' : 'You did not answer this one.';
   else if (view.locked) hint = 'Answers are closed.';
   else if (offline && pending !== null) hint = "You're offline. Your answer is saved and sends as soon as you're back.";
@@ -181,7 +185,7 @@ function QuestionStage({
                 <span className="choice-label">
                   {label || `Option ${LETTERS[i]}`}
                   {isCorrect && <span className="choice-tag correct">Correct</span>}
-                  {results && mode !== 'preview' && view.myAnswer === i && (
+                  {results && (mode === 'participant' || mode === 'history') && view.myAnswer === i && (
                     <span className="choice-tag mine">Your answer</span>
                   )}
                 </span>
@@ -194,7 +198,7 @@ function QuestionStage({
             );
           })}
         </div>
-      ) : (
+      ) : mode === 'present' ? null : (
         <form
           className="open-answer"
           onSubmit={(e) => {

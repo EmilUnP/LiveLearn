@@ -4,14 +4,36 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#E4E8EE" />
+    <title>LiveLearn: live lessons on everyone's phone</title>
+    <meta
+      name="description"
+      content="Open the link on your phone to join the class, or start your own room. Pictures, screenshots and questions, live on every phone. Free, no accounts."
+    />
+
+    <!-- Link previews (WhatsApp, Telegram, Facebook, X...). Images need a full address: VITE_SITE_URL in .env -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LiveLearn" />
+    <meta property="og:title" content="LiveLearn: live lessons on everyone's phone" />
+    <meta
+      property="og:description"
+      content="Open the link on your phone to join the class, or start your own room. Pictures, screenshots and questions, live on every phone. Free, no accounts."
+    />
+    <meta property="og:url" content="%VITE_SITE_URL%/" />
+    <meta property="og:image" content="%VITE_SITE_URL%/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="LiveLearn: teach from whatever is on your screen" />
+    <meta name="twitter:card" content="summary_large_image" />
+
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700;800&family=Atkinson+Hyperlegible+Mono:wght@500;700&display=swap"
       rel="stylesheet"
     />
-    <title>LiveLearn</title>
   </head>
   <body>
     <div id="root"></div>

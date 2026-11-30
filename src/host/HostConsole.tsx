@@ -13,6 +13,7 @@ import { downloadResults, hasResults } from './results';
 import { ScreenBar, useScreenShare } from './ScreenBar';
 import { SheetEditor } from './SheetEditor';
 import { InvitePanel, PeoplePanel, QrModal } from './SidePanel';
+import { usePresentFeed } from './usePresentFeed';
 
 const AUTO_SHOW_KEY = 'livelearn.autoShow';
 
@@ -66,6 +67,14 @@ export function HostConsole({
 
   // This tab is the room's server: if the laptop sleeps, everyone drops out.
   useWakeLock(state.status !== 'ended');
+
+  // Keep any projector window in step with the room.
+  usePresentFeed(state);
+  const openPresenter = () => {
+    const win = window.open('/present', 'livelearn-present', 'popup,width=1280,height=760');
+    if (win) win.focus();
+    else notify('The browser blocked the projector window. Allow pop-ups for this site, then try again.');
+  };
 
   // Pick something sensible to edit once saved sheets load.
   const selected = state.items.find((i) => i.id === selectedId) ?? null;
@@ -198,6 +207,23 @@ export function HostConsole({
     setSelectedId(item.id);
   };
 
+  /** A ready-to-show question for trying the room out on your own phone. */
+  const addSampleQuestion = () => {
+    const item: Item = {
+      id: randomId(),
+      kind: 'question',
+      createdAt: Date.now(),
+      prompt: 'How sure do you feel about today’s topic?',
+      qtype: 'choice',
+      options: ['Very sure', 'Mostly', 'Not yet'],
+      correct: null,
+      showResults: true,
+      locked: false,
+    };
+    room.addItem(item, false);
+    setSelectedId(item.id);
+  };
+
   const addText = () => {
     const item: Item = { id: randomId(), kind: 'text', createdAt: Date.now(), text: '' };
     room.addItem(item, false);
@@ -230,6 +256,14 @@ export function HostConsole({
         <span className="console-count">
           {online} {online === 1 ? 'person' : 'people'} here
         </span>
+        <button
+          className="btn btn-sm present-open"
+          onClick={openPresenter}
+          title="A window for the projector: the live sheet, big, with how to join"
+        >
+          <Icon name="present" size={16} />
+          Present
+        </button>
         <button className="btn btn-sm" onClick={() => setShowQr(true)}>
           <Icon name="qr" size={16} />
           Show QR code
@@ -302,6 +336,8 @@ export function HostConsole({
               onPicture={() => fileInput.current?.click()}
               onScreen={() => void share.start()}
               onQuestion={addQuestion}
+              onShowQr={() => setShowQr(true)}
+              onSample={addSampleQuestion}
               screenSupported={share.supported}
             />
           )}
@@ -366,15 +402,61 @@ function EmptyConsole({
   onPicture,
   onScreen,
   onQuestion,
+  onShowQr,
+  onSample,
   screenSupported,
 }: {
   loaded: boolean;
   onPicture: () => void;
   onScreen: () => void;
   onQuestion: () => void;
+  onShowQr: () => void;
+  onSample: () => void;
   screenSupported: boolean;
 }) {
   if (!loaded) return null;
+  return (
+    <>
+      <section className="first-run" aria-labelledby="first-run-title">
+        <h2 id="first-run-title">Try it yourself first</h2>
+        <ol>
+          <li>
+            <strong>Join from your phone.</strong> Scan the QR code to see exactly what learners see.
+          </li>
+          <li>
+            <strong>Show something.</strong> Add the sample question below and press "Show to everyone".
+          </li>
+          <li>
+            <strong>Answer it on your phone.</strong> The answer appears here straight away.
+          </li>
+        </ol>
+        <div className="invite-actions">
+          <button className="btn btn-sm" onClick={onShowQr}>
+            <Icon name="qr" size={16} />
+            Show QR code
+          </button>
+          <button className="btn btn-sm" onClick={onSample}>
+            <Icon name="question" size={16} />
+            Add a sample question
+          </button>
+        </div>
+      </section>
+      <EmptyGlass onPicture={onPicture} onScreen={onScreen} onQuestion={onQuestion} screenSupported={screenSupported} />
+    </>
+  );
+}
+
+function EmptyGlass({
+  onPicture,
+  onScreen,
+  onQuestion,
+  screenSupported,
+}: {
+  onPicture: () => void;
+  onScreen: () => void;
+  onQuestion: () => void;
+  screenSupported: boolean;
+}) {
   return (
     <div className="glass">
       <div className="stage-empty" style={{ maxWidth: '36em' }}>

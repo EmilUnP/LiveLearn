@@ -3,6 +3,9 @@ import type { PeerOptions } from 'peerjs';
 export const APP_NAME = 'LiveLearn';
 export const MAX_PARTICIPANTS = 60;
 
+/** Where "Send feedback" goes (a form, or a mailto: link). The link is hidden when unset. */
+export const FEEDBACK_URL = ((import.meta.env.VITE_FEEDBACK_URL as string | undefined) ?? '').trim();
+
 const PEER_PREFIX = 'livelearn-v1-';
 
 /** The host's peer id is derived from the room code, so the link is all anyone needs. */
